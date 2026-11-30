@@ -33,6 +33,7 @@ type table struct {
 }
 type event struct {
 	ID, Name, Kind, Status, Starts, Ends, Winner, RunnerUp, Notes string
+	Lang                                                          string
 	Matches                                                       int
 }
 type shownMatch struct {
@@ -40,6 +41,7 @@ type shownMatch struct {
 	DisplayStatus                  string
 	CanReport, CanReview, CanReset bool
 	Scores, Proposed               string
+	OpponentContact                string
 }
 type stageView struct {
 	Name string
@@ -47,6 +49,7 @@ type stageView struct {
 }
 
 type page struct {
+	Lang, Direction, LocaleURL, LocaleLabel                           string
 	TelegramStatus                                                    string
 	Title, View, Prefix, PublicURL, AdminURL, Message, Problem, Query string
 	Admin, RegistrationOpen, BotReady                                 bool
@@ -60,6 +63,8 @@ type page struct {
 	Tables                                                            []table
 	Players                                                           []entry
 	Registration                                                      []registrationRow
+	RegistrationFilter                                                string
+	CanReopenSignup, CanReopenLegacy                                  bool
 	Signup                                                            signupFields
 	SignupScope                                                       string
 	SignupRoster                                                      []string
@@ -71,6 +76,7 @@ type page struct {
 	Average, Spread                                                   int
 	IDs                                                               [3]string
 	EventName, EventKind, GroupFormat, PlayoffFormat, GroupSize       string
+	FinalFormat                                                       string
 	Selected                                                          map[int64]bool
 	Preview                                                           []plannedMatch
 	PreviewLimit                                                      int
@@ -78,12 +84,20 @@ type page struct {
 	Nav                                                               []navLink
 	Section, MatchFilter, DraftSeed                                   string
 	Draft                                                             map[string]int
+	DraftBudgets                                                      []draftBudget
+	DraftEligible, DraftPaused                                        bool
+	DraftScope                                                        string
+	SignupCandidates                                                  map[int64]bool
+	StatMatches                                                       int
+	CivStatistics, MapStatistics                                      []tournamentStat
+	StageFilter                                                       string
+	StageNames                                                        []string
 }
 
 func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
 	t, err := template.New("views").Funcs(template.FuncMap{
 		"label": statusLabel, "picks": formatPicks,
-		"metricIcon": metricIcon, "budgets": func() []draftBudget { return draftBudgets },
+		"metricIcon": metricIcon, "tr": translate,
 		"civilizationFlag": civilizationFlag, "coinFace": coinFace,
 		"joinURL": func(base, suffix string) string { return strings.TrimRight(base, "/") + suffix },
 		"matchURL": func(admin bool, prefix, id string) string {
@@ -106,6 +120,12 @@ func (a *app) base(r *http.Request, title, view string, admin bool) page {
 	if admin && a.adminHost == "" {
 		p.Prefix = "/admin"
 	}
+	p.Lang, p.Direction, p.LocaleLabel = locale(r), "ltr", "فارسی"
+	target := "fa"
+	if p.Lang == "fa" {
+		p.Direction, p.LocaleLabel, target = "rtl", "English", "en"
+	}
+	p.LocaleURL = localeLink(r, p.Prefix, target)
 	if a.publicHost != "" {
 		p.PublicURL = "https://" + a.publicHost
 	}
@@ -137,6 +157,7 @@ func navigation(path, prefix string, admin bool) []navLink {
 			{Label: "Overview", Href: "/", Icon: "gamepad-2"}, {Label: "Matches", Href: "/matches", Icon: "swords"},
 			{Label: "Tournaments", Href: "/tournaments", Icon: "trophy"}, {Label: "Registrations", Href: "/registrations", Icon: "clipboard-check"},
 			{Label: "Players", Href: "/players", Icon: "users"}, {Label: "Catalogs", Href: "/settings", Icon: "settings"},
+			{Label: "Tournament lineups", Href: "/lineups", Icon: "shield"},
 			{Label: "Audit log", Href: "/audit", Icon: "book-open"},
 		}
 	}
@@ -149,6 +170,9 @@ func navigation(path, prefix string, admin bool) []navLink {
 }
 
 func (a *app) render(w http.ResponseWriter, p page, status int) {
+	for i := range p.Events {
+		p.Events[i].Lang = p.Lang
+	}
 	var out bytes.Buffer
 	if err := a.templates.ExecuteTemplate(&out, "layout", p); err != nil {
 		log.Printf("render %s: %v", p.View, err)
@@ -156,6 +180,8 @@ func (a *app) render(w http.ResponseWriter, p page, status int) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Language", p.Lang)
+	w.Header().Add("Vary", "Cookie")
 	if p.Admin || p.Account.ID > 0 || p.View == "login" || p.View == "register" {
 		w.Header().Set("Cache-Control", "no-store")
 	}
@@ -208,6 +234,8 @@ func (a *app) routes() http.Handler {
 	admin.HandleFunc("POST /tournament/{id}", a.requireAdmin(a.tournamentAction))
 	admin.HandleFunc("GET /registrations", a.requireAdmin(a.adminRegistrations))
 	admin.HandleFunc("POST /registrations", a.requireAdmin(a.setSignup))
+	admin.HandleFunc("GET /registrations.csv", a.requireAdmin(a.exportRegistrations))
+	admin.HandleFunc("GET /lineups", a.requireAdmin(a.adminLineups))
 	admin.HandleFunc("POST /registration/{id}", a.requireAdmin(a.registrationAction))
 	admin.HandleFunc("GET /players", a.requireAdmin(a.adminPlayers))
 	admin.HandleFunc("POST /player/{id}", a.requireAdmin(a.playerAction))
@@ -232,6 +260,10 @@ func (a *app) routes() http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		if lang := r.URL.Query().Get("lang"); r.Method == http.MethodGet && (lang == "fa" || lang == "en") {
+			http.SetCookie(w, &http.Cookie{Name: "aoe4_language", Value: lang, Path: "/", MaxAge: 86400 * 365,
+				HttpOnly: true, Secure: r.TLS != nil || a.publicHost != "" || a.adminHost != "", SameSite: http.SameSiteLaxMode})
+		}
 		if r.Method == http.MethodPost && r.URL.Path != "/telegram" {
 			if err := protection.Check(r); err != nil {
 				http.Error(w, "Cross-origin submission blocked", 403)
@@ -539,26 +571,33 @@ func (a *app) appendTable(p *page, title string, columns []string, query string,
 	return err
 }
 
-func (a *app) catalogs(p *page) error {
-	rows, err := a.db.Query("SELECT name,tier,cost FROM civs WHERE enabled=1 ORDER BY CASE WHEN cost=0 THEN 1 ELSE 0 END,cost DESC,name")
+func catalogCivs(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) ([]civOption, error) {
+	rows, err := q.Query("SELECT name,tier,cost FROM civs WHERE enabled=1 ORDER BY CASE WHEN cost=0 THEN 1 ELSE 0 END,cost DESC,name")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer rows.Close()
+	var civs []civOption
 	for rows.Next() {
 		var option civOption
 		if err := rows.Scan(&option.Name, &option.Tier, &option.Cost); err != nil {
-			rows.Close()
-			return err
+			return nil, err
 		}
 		option.Flag = civilizationFlag(option.Name)
-		p.Civs = append(p.Civs, option)
+		civs = append(civs, option)
 	}
-	err = rows.Err()
-	rows.Close()
+	return civs, rows.Err()
+}
+
+func (a *app) catalogs(p *page) error {
+	var err error
+	p.Civs, err = catalogCivs(a.db)
 	if err != nil {
 		return err
 	}
-	rows, err = a.db.Query("SELECT DISTINCT name FROM maps ORDER BY name")
+	rows, err := a.db.Query("SELECT DISTINCT name FROM maps ORDER BY name")
 	if err != nil {
 		return err
 	}

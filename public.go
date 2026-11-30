@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 )
 
 func (a *app) home(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +73,19 @@ func (a *app) tournament(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Title = e.Name
 	p.Standings = groupStandings(matches)
+	p.StageFilter = r.URL.Query().Get("stage")
+	p.MatchFilter = r.URL.Query().Get("results")
+	seenStages := map[string]bool{}
 	for _, m := range matches {
+		if !seenStages[m.Stage] {
+			seenStages[m.Stage] = true
+			p.StageNames = append(p.StageNames, m.Stage)
+		}
+		played := m.Winner != "" && !strings.EqualFold(m.Winner, "Unplayed")
+		if (p.StageFilter != "" && p.StageFilter != m.Stage) ||
+			(p.MatchFilter == "played" && !played) || (p.MatchFilter == "pending" && played) {
+			continue
+		}
 		stage := m.Stage
 		if m.Stage == "Playoffs" && m.Local {
 			stage = fmt.Sprintf("Playoffs · Round %d", m.Round)
@@ -89,7 +100,7 @@ func (a *app) tournament(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) leaderboard(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Player leaderboard", "tables", false)
+	p := a.base(r, "Custom tournament leaderboard", "tables", false)
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	p.Query = query
 	err := a.appendTable(&p, "Tournament rating", []string{"Player", "Elo", "Matches", "Titles", "Ranked 1v1"},
@@ -119,25 +130,10 @@ func (a *app) predictions(w http.ResponseWriter, r *http.Request) {
 	a.render(w, p, 200)
 }
 
-func (a *app) stats(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Civilization and map stats", "tables", false)
-	if err := a.appendTable(&p, "Civilization results", []string{"Civilization", "Games", "Wins", "Win rate"},
-		`SELECT civ,sum(games),sum(wins),printf('%.1f%%',100.0*sum(wins)/max(1,sum(games))) FROM player_civs GROUP BY civ ORDER BY sum(games) DESC,civ`); err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	if err := a.appendTable(&p, "Tournament maps", []string{"Map", "Recorded games"},
-		`SELECT map_name,count(*) FROM matches WHERE map_name<>'' AND winner NOT IN ('','Unplayed') GROUP BY map_name ORDER BY count(*) DESC,map_name`); err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	a.render(w, p, 200)
-}
-
 func (a *app) teamElo(w http.ResponseWriter, r *http.Request) {
 	p := a.base(r, "Team Elo calculator", "elo", false)
 	p.Query = r.URL.Query().Get("q")
-	if p.Query != "" {
+	if p.Query != "" && r.URL.Query().Get("action") != "calculate" {
 		results, err := searchWorld(r.Context(), p.Query)
 		if err != nil {
 			p.Problem = "Player search is unavailable. You can still enter numeric player IDs."
@@ -148,7 +144,7 @@ func (a *app) teamElo(w http.ResponseWriter, r *http.Request) {
 	for i, key := range []string{"p1", "p2", "p3"} {
 		p.IDs[i] = r.URL.Query().Get(key)
 	}
-	if p.IDs != [3]string{} {
+	if p.IDs != [3]string{} && r.URL.Query().Get("action") != "search" {
 		members, average, spread, err := estimateTeam(r.Context(), p.IDs[:])
 		if err != nil {
 			p.Problem = businessError(err)
@@ -157,84 +153,6 @@ func (a *app) teamElo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.render(w, p, 200)
-}
-
-func (a *app) civShop(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Civ Shop", "civshop", false)
-	p.DraftSeed = "Seed A"
-	p.RegistrationOpen, p.Event = a.openEventRegistration()
-	if err := a.catalogs(&p); err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	if err := a.appendTable(&p, "Saved lineups", []string{"Player", "Seed", "Coins spent", "Lineup", "Date"},
-		"SELECT player_name,seed,spent,selection,created FROM civ_picks ORDER BY id DESC LIMIT 30"); err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	for i := range p.Tables[0].Rows {
-		p.Tables[0].Rows[i][3] = formatPicks(p.Tables[0].Rows[i][3])
-	}
-	a.render(w, p, 200)
-}
-
-func (a *app) saveCivShop(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Civ Shop", "civshop", false)
-	if p.Account.ID == 0 {
-		http.Redirect(w, r, "/login", 303)
-		return
-	}
-	if p.Account.MustChange {
-		http.Redirect(w, r, "/password", 303)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", 400)
-		return
-	}
-	if err := a.catalogs(&p); err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	seed := r.Form.Get("seed")
-	p.DraftSeed = seed
-	p.Draft = make(map[string]int)
-	for _, civ := range p.Civs {
-		if qty, err := strconv.Atoi(r.Form.Get("civ[" + civ.Name + "]")); err == nil && qty >= 0 && qty <= 10 {
-			p.Draft[civ.Name] = qty
-		}
-	}
-	p.RegistrationOpen, p.Event = a.openEventRegistration()
-	budget := draftBudgetFor(seed)
-	cart, cost, n, err := readCivCart(r.Form, p.Civs)
-	if budget == 0 || cost > budget || n != 5 || err != nil {
-		p.Problem = "A saved lineup needs an official seed, exactly five civilizations, and a total within the seed budget."
-		a.render(w, p, 400)
-		return
-	}
-	if !p.RegistrationOpen {
-		p.Problem = "Lineup submissions are closed."
-		a.render(w, p, 409)
-		return
-	}
-	result, err := a.db.Exec(`INSERT INTO civ_picks(player_id,player_name,seed,budget,spent,minimum,count,selection,created,tournament_id)
-		SELECT p.id,p.name,?,?,?,5,?,?,?,r.tournament_id FROM players p JOIN registrations r ON r.player_id=p.id
-		JOIN settings s ON s.key='registration_event' AND s.value=r.tournament_id
-		JOIN tournaments t ON t.id=r.tournament_id AND t.status IN ('registration','active')
-		WHERE p.id=? AND r.tournament_id=? AND r.decision='approved'
-		ON CONFLICT(tournament_id,player_id) WHERE tournament_id IS NOT NULL DO UPDATE SET
-		seed=excluded.seed,budget=excluded.budget,spent=excluded.spent,count=excluded.count,selection=excluded.selection,created=excluded.created`,
-		seed, budget, cost, n, jsonText(cart), time.Now().UTC().Format(time.RFC3339), p.Account.Player, p.Event.ID)
-	if err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	if changes, _ := result.RowsAffected(); changes == 0 {
-		p.Problem = "An approved registration is required to save a lineup."
-		a.render(w, p, 403)
-		return
-	}
-	redirect(w, r, "/civ-shop", "Lineup saved.")
 }
 
 func presentMatch(m matchState, who account) shownMatch {
@@ -278,7 +196,20 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, m := range matches {
-		p.Matches = append(p.Matches, presentMatch(m, p.Account))
+		view := presentMatch(m, p.Account)
+		if m.EventStatus == "active" && m.participant(p.Account.Player) {
+			opponent := m.First
+			if opponent == p.Account.Player {
+				opponent = m.Second
+			}
+			var contact string
+			if err := a.db.QueryRow("SELECT telegram_handle FROM players WHERE id=?", opponent).Scan(&contact); err == nil {
+				if handle, ok := signupTelegram(contact); ok && handle != "" {
+					view.OpponentContact = "https://t.me/" + strings.TrimPrefix(handle, "@")
+				}
+			}
+		}
+		p.Matches = append(p.Matches, view)
 	}
 	if err = a.catalogs(&p); err != nil {
 		a.fail(w, r, false, err)

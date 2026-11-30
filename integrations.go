@@ -22,13 +22,16 @@ const worldBase = "https://aoe4world.com/api/v0"
 
 var worldClient = &http.Client{Timeout: 8 * time.Second}
 
+type worldMode struct {
+	Rating int `json:"rating"`
+	Games  int `json:"games_count"`
+	Wins   int `json:"wins_count"`
+}
+
 type worldProfile struct {
-	ID    int64  `json:"profile_id"`
-	Name  string `json:"name"`
-	Modes map[string]struct {
-		Rating int `json:"rating"`
-		Games  int `json:"games_count"`
-	} `json:"modes"`
+	ID    int64                `json:"profile_id"`
+	Name  string               `json:"name"`
+	Modes map[string]worldMode `json:"modes"`
 }
 
 func worldGet(ctx context.Context, path string, dest any) error {
@@ -54,13 +57,18 @@ func validWorldID(id string) bool {
 	return err == nil && n > 0 && strconv.FormatInt(n, 10) == id
 }
 
-func (p worldProfile) mode(keys ...string) (rating, games int) {
+func (p worldProfile) modeDetails(keys ...string) worldMode {
 	for _, key := range keys {
 		if m, ok := p.Modes[key]; ok && m.Rating > 0 {
-			return m.Rating, m.Games
+			return m
 		}
 	}
-	return 0, 0
+	return worldMode{}
+}
+
+func (p worldProfile) mode(keys ...string) (rating, games int) {
+	m := p.modeDetails(keys...)
+	return m.Rating, m.Games
 }
 
 func (p worldProfile) ranked() [5]int {
@@ -127,9 +135,15 @@ func syncWorld(db *sql.DB) error {
 }
 
 type teamMember struct {
-	ID, Name string
-	Rating   int
-	Modes    [4]int
+	ID, Name    string
+	Rating      int
+	Modes       [4]teamMode
+	RankedGames int
+}
+
+type teamMode struct {
+	Label string
+	worldMode
 }
 
 func estimateTeam(ctx context.Context, ids []string) ([]teamMember, int, int, error) {
@@ -152,8 +166,10 @@ func estimateTeam(ctx context.Context, ids []string) ([]teamMember, int, int, er
 		m := teamMember{ID: id, Name: p.Name}
 		weighted, weights := 0.0, 0.0
 		for i, keys := range [][]string{{"rm_1v1_elo", "rm_solo_elo", "rm_solo"}, {"rm_2v2_elo", "rm_2v2"}, {"rm_3v3_elo", "rm_3v3"}, {"rm_4v4_elo", "rm_4v4"}} {
-			rating, games := p.mode(keys...)
-			m.Modes[i] = rating
+			mode := p.modeDetails(keys...)
+			rating, games := mode.Rating, mode.Games
+			m.Modes[i] = teamMode{[]string{"1v1", "2v2", "3v3", "4v4"}[i], mode}
+			m.RankedGames += games
 			if rating > 0 && games > 0 {
 				weight := []float64{.20, .15, .50, .15}[i] * math.Sqrt(float64(games))
 				weighted += weight * float64(rating)
@@ -342,14 +358,24 @@ type civOption struct {
 func readCivCart(values url.Values, civs []civOption) (map[string]int, int, int, error) {
 	picks := make(map[string]int)
 	cost, count := 0, 0
+	known := make(map[string]civOption, len(civs))
 	for _, c := range civs {
-		if c.Cost <= 0 {
+		if c.Cost > 0 {
+			known["civ["+c.Name+"]"] = c
+		}
+	}
+	for key, inputs := range values {
+		if !strings.HasPrefix(key, "civ[") {
 			continue
 		}
-		qty, err := strconv.Atoi(values.Get("civ[" + c.Name + "]"))
-		if values.Get("civ["+c.Name+"]") == "" {
+		c, priced := known[key]
+		if len(inputs) != 1 || !priced {
+			return nil, 0, 0, errors.New("a civilization is unavailable or listed twice")
+		}
+		if inputs[0] == "" {
 			continue
 		}
+		qty, err := strconv.Atoi(inputs[0])
 		if err != nil || qty < 0 || qty > 10 {
 			return nil, 0, 0, errors.New("civilization quantities must be between 0 and 10")
 		}

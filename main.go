@@ -64,6 +64,12 @@ func run(args []string) error {
 	}
 	defer db.Close()
 	switch action {
+	case "reopen-legacy-registration":
+		n, err := reopenLegacyRegistration(db, account{Name: "migration", Role: "admin"})
+		if err == nil {
+			fmt.Printf("Legacy registration reopened with %d approved players.\n", n)
+		}
+		return err
 	case "restore-legacy-access":
 		report, err := restoreLegacyAccess(db, os.Stdin)
 		if err == nil {
@@ -140,7 +146,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 2 {
+	if version > 3 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -163,6 +169,17 @@ func migrate(db *sql.DB) error {
 			CREATE UNIQUE INDEX one_registration_per_window ON registrations(signup_window,world_id)
 				WHERE signup_window<>'' AND world_id<>'' AND decision<>'rejected';
 			PRAGMA user_version=2;
+		`); err != nil {
+			return err
+		}
+	}
+	if version < 3 {
+		if _, err := tx.Exec(`
+			ALTER TABLE civ_picks ADD COLUMN signup_window TEXT NOT NULL DEFAULT '';
+			DROP INDEX one_civ_pick_per_event;
+			CREATE INDEX civ_pick_event_history ON civ_picks(tournament_id,player_id,id DESC);
+			CREATE INDEX civ_pick_window_history ON civ_picks(signup_window,player_id,id DESC);
+			PRAGMA user_version=3;
 		`); err != nil {
 			return err
 		}

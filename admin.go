@@ -93,6 +93,10 @@ func (a *app) tournamentForm(r *http.Request) (page, error) {
 		return p, err
 	}
 	p.Players, err = roster(a.db)
+	if err != nil {
+		return p, err
+	}
+	p.SignupCandidates, err = generalRosterCandidates(a.db)
 	p.EventKind, p.GroupFormat, p.PlayoffFormat, p.GroupSize = "league", "BO1", "BO3", "8"
 	return p, err
 }
@@ -118,10 +122,16 @@ func (a *app) createTournament(w http.ResponseWriter, r *http.Request, who accou
 	}
 	p.EventName = strings.TrimSpace(r.Form.Get("name"))
 	p.EventKind, p.GroupFormat, p.PlayoffFormat, p.GroupSize = r.Form.Get("kind"), r.Form.Get("format"), r.Form.Get("playoff"), r.Form.Get("group_size")
+	p.FinalFormat = r.Form.Get("final")
 	p.Selected = make(map[int64]bool)
 	for _, id := range r.Form["players"] {
 		if n, err := strconv.ParseInt(id, 10, 64); err == nil {
 			p.Selected[n] = true
+		}
+	}
+	if r.Form.Get("include_general_roster") == "1" {
+		for id := range p.SignupCandidates {
+			p.Selected[id] = true
 		}
 	}
 	var players []entry
@@ -131,18 +141,22 @@ func (a *app) createTournament(w http.ResponseWriter, r *http.Request, who accou
 		}
 	}
 	if len(p.EventName) < 3 || len(p.EventName) > 100 || !validSeries(p.GroupFormat) || !validSeries(p.PlayoffFormat) ||
+		(p.FinalFormat != "" && !validSeries(p.FinalFormat)) ||
 		(p.EventKind != "league" && p.EventKind != "world cup" && p.EventKind != "knockout") || integer(p.GroupSize) < 2 || integer(p.GroupSize) > 16 {
 		p.Problem = "Enter an event name, a supported format, and a group size between 2 and 16."
 		a.render(w, p, 400)
 		return
 	}
-	metadata := eventOptions{Group: p.GroupFormat, Playoff: p.PlayoffFormat, Size: integer(p.GroupSize)}
+	metadata := eventOptions{Group: p.GroupFormat, Playoff: p.PlayoffFormat, Final: p.FinalFormat, Size: integer(p.GroupSize)}
 	if len(players) > 0 {
 		plan, err := planMatches(p.EventKind, p.GroupFormat, p.PlayoffFormat, metadata.Size, players)
 		if err != nil {
 			p.Problem = businessError(err)
 			a.render(w, p, 400)
 			return
+		}
+		if p.EventKind == "knockout" && p.FinalFormat != "" {
+			plan[len(plan)-1].Format = p.FinalFormat
 		}
 		if r.Form.Get("action") == "preview" {
 			p.PreviewLimit = len(plan)
@@ -170,8 +184,8 @@ func (a *app) createTournament(w http.ResponseWriter, r *http.Request, who accou
 }
 
 type eventOptions struct {
-	Group, Playoff string
-	Size           int
+	Group, Playoff, Final string
+	Size                  int
 }
 
 func (a *app) storeTournament(id string, who account, name, kind string, options eventOptions, plan []plannedMatch) error {
@@ -253,6 +267,9 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 			if err != nil {
 				return err
 			}
+			if kind == "knockout" && validSeries(opts.Final) {
+				plan[len(plan)-1].Format = opts.Final
+			}
 			if err = insertPlan(tx, id, plan); err != nil {
 				return err
 			}
@@ -271,7 +288,7 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 		if err := json.Unmarshal([]byte(raw), &opts); err != nil {
 			return err
 		}
-		if err := makePlayoffs(tx, id, opts.Playoff); err != nil {
+		if err := makePlayoffs(tx, id, opts.Playoff, opts.Final); err != nil {
 			return err
 		}
 	case "archive":
@@ -308,7 +325,7 @@ func approvedRoster(tx *sql.Tx, event string) ([]entry, error) {
 	return roster, rows.Err()
 }
 
-func makePlayoffs(tx *sql.Tx, event, format string) error {
+func makePlayoffs(tx *sql.Tx, event, format, final string) error {
 	current, err := queryMatches(tx, " WHERE m.tournament_id=? ORDER BY m.round_no,m.rowid", event)
 	if err != nil {
 		return err
@@ -333,7 +350,11 @@ func makePlayoffs(tx *sql.Tx, event, format string) error {
 		return errors.New("could not determine playoff seeds")
 	}
 	sort.SliceStable(finalist, func(i, j int) bool { return finalist[i].Elo > finalist[j].Elo })
-	return insertPlan(tx, event, planKnockout(finalist, format))
+	plan := planKnockout(finalist, format)
+	if validSeries(final) {
+		plan[len(plan)-1].Format = final
+	}
+	return insertPlan(tx, event, plan)
 }
 
 func archiveEvent(tx *sql.Tx, event, kind string) error {
@@ -396,9 +417,19 @@ type registrationRow struct {
 func (a *app) adminRegistrations(w http.ResponseWriter, r *http.Request, who account) {
 	p := a.base(r, "Registrations", "admin-registrations", true)
 	p.RegistrationOpen, p.Event = a.openRegistration()
+	p.RegistrationFilter = r.URL.Query().Get("decision")
+	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
+	if err := a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM settings WHERE key='last_registration_window'),
+		EXISTS(SELECT 1 FROM registrations WHERE decision='imported' AND player_id IS NOT NULL)`).
+		Scan(&p.CanReopenSignup, &p.CanReopenLegacy); err != nil {
+		a.fail(w, r, true, err)
+		return
+	}
 	rows, err := a.db.Query(`SELECT r.id,r.player_name,r.world_id,r.telegram,r.decision,
 		COALESCE(t.name,CASE WHEN r.signup_window<>'' THEN 'General sign-up' ELSE 'Legacy registration' END),r.created
-		FROM registrations r LEFT JOIN tournaments t ON t.id=r.tournament_id ORDER BY r.decision='pending' DESC,r.id DESC LIMIT 200`)
+		FROM registrations r LEFT JOIN tournaments t ON t.id=r.tournament_id
+		WHERE (?='' OR r.decision=?) AND instr(lower(r.player_name||' '||r.world_id||' '||r.telegram),lower(?))>0
+		ORDER BY r.decision='pending' DESC,r.id DESC LIMIT 300`, p.RegistrationFilter, p.RegistrationFilter, p.Query)
 	if err != nil {
 		a.fail(w, r, true, err)
 		return
@@ -426,27 +457,40 @@ func (a *app) setSignup(w http.ResponseWriter, r *http.Request, who account) {
 	}
 	action := r.Form.Get("action")
 	message := "Public registration updated."
-	if err := changeSignup(a.db, who, action); err != nil {
+	var err error
+	if action == "reopen_legacy" {
+		_, err = reopenLegacyRegistration(a.db, who)
+	} else {
+		err = changeSignupNamed(a.db, who, action, strings.TrimSpace(r.Form.Get("name")))
+	}
+	if err != nil {
 		message = businessError(err)
 	}
 	redirect(w, r, a.adminPrefix()+"/registrations", message)
 }
 
 func changeSignup(db *sql.DB, who account, action string) error {
+	return changeSignupNamed(db, who, action, "")
+}
+
+func changeSignupNamed(db *sql.DB, who account, action, name string) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	switch action {
-	case "open_general":
-		if _, err := currentSignup(tx); err == nil {
-			return errors.New("registration is already open")
-		} else if !errors.Is(err, sql.ErrNoRows) {
+	case "open_general", "reopen_general":
+		if err := requireClosedSignup(tx, ""); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO settings VALUES('registration_window',?)
-			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, newToken(18)); err != nil {
+		window := newToken(18)
+		if action == "reopen_general" {
+			if err := tx.QueryRow("SELECT value FROM settings WHERE key='last_registration_window'").Scan(&window); err != nil {
+				return err
+			}
+		}
+		if err := setGeneralWindow(tx, window, name, action == "open_general"); err != nil {
 			return err
 		}
 	case "close":
@@ -638,6 +682,12 @@ func (a *app) adminSettings(w http.ResponseWriter, r *http.Request, who account)
 		}
 	}
 	p.RegistrationOpen, p.Event = a.openRegistration()
+	var err error
+	p.DraftBudgets, p.DraftPaused, err = draftConfig(a.db)
+	if err != nil {
+		a.fail(w, r, true, err)
+		return
+	}
 	if err := a.catalogs(&p); err != nil {
 		a.fail(w, r, true, err)
 		return
@@ -665,7 +715,12 @@ func (a *app) updateSettings(w http.ResponseWriter, r *http.Request, who account
 		return
 	}
 	kind, name := r.Form.Get("action"), strings.TrimSpace(r.Form.Get("name"))
-	err := changeCatalog(a.db, who, r, kind, name)
+	var err error
+	if kind == "draft" {
+		err = updateDraftConfig(a.db, who, r.Form)
+	} else {
+		err = changeCatalog(a.db, who, r, kind, name)
+	}
 	msg := "Settings saved."
 	if err != nil {
 		msg = businessError(err)

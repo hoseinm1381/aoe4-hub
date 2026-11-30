@@ -1,0 +1,84 @@
+{{define "civshop"}}
+<header class="draft-hero">
+  <div>
+    <h1>{{tr .Lang "Civ Shop"}}</h1>
+    <p>{{tr .Lang "Build a lineup with Madok Coins. Each extra copy costs twice as much as the previous one."}}</p>
+  </div>
+  <div class="coin-display">
+    {{if ne (coinFace false) (coinFace true)}}
+    <button type="button" class="coin-flip" data-coin-flip data-coin-front="{{coinFace false}}" data-coin-back="{{coinFace true}}" data-front-label="{{tr .Lang "Front"}}" data-back-label="{{tr .Lang "Reverse"}}" hidden aria-label="{{tr .Lang "Flip Madok Coin"}}" aria-pressed="false">
+      <img src="{{coinFace false}}" width="108" height="108" alt="" data-coin-face>
+      <span data-coin-side>{{tr .Lang "Front"}}</span>
+    </button>
+    <noscript><img src="{{coinFace false}}" width="108" height="108" alt="Madok Coin"></noscript>
+    {{else}}<img src="{{coinFace false}}" width="108" height="108" alt="">{{end}}
+  </div>
+</header>
+<form method="post" action="/civ-shop" class="draft-workbench" data-cart data-coin="{{coinFace false}}">
+  <input type="hidden" name="draft_scope" value="{{.DraftScope}}">
+  <a href="#draft-summary" class="draft-mobile-total" data-mobile-tally hidden>
+    <img src="{{coinFace false}}" width="22" height="22" alt="">
+    <span data-mobile-balance></span><strong>{{tr .Lang "Your lineup"}}</strong>
+  </a>
+  <section class="draft-catalog" aria-label="{{tr .Lang "Civilization catalog"}}">
+    <div class="panel draft-filters">
+      <label>{{tr .Lang "Seed budget"}}<select name="seed" data-seed>{{range .DraftBudgets}}
+        <option value="{{.Name}}" data-coins="{{.Coins}}"{{if eq $.DraftSeed .Name}} selected{{end}}>{{if .Coins}}{{tr $.Lang .Name}} · {{.Coins}} {{tr $.Lang "coins"}}{{else}}{{tr $.Lang "Custom practice budget"}}{{end}}</option>
+      {{end}}</select></label>
+      <label data-custom-label hidden>{{tr .Lang "Practice coins"}}<input type="number" min="1" max="999" value="20" data-custom></label>
+      <label data-minimum-label hidden>{{tr .Lang "Practice target"}}<input type="number" min="1" max="250" value="5" data-minimum></label>
+      <label data-draft-enhanced hidden>{{tr .Lang "Civilization"}} <input type="search" data-civ-search placeholder="{{tr .Lang "Search by name"}}"></label>
+      <label data-draft-enhanced hidden>{{tr .Lang "Tier"}}<select data-civ-tier>
+        <option value="">{{tr .Lang "All tiers"}}</option><option>S</option><option>A</option><option>B</option><option>C</option><option>D</option>
+      </select></label>
+    </div>
+    <p class="muted" data-civ-empty hidden>{{tr .Lang "No civilizations match those filters."}}</p>
+    <div class="civ-grid">{{range .Civs}}{{if .Cost}}
+      <article class="civ-tile" data-civ-card data-name="{{.Name}}" data-display-name="{{tr $.Lang .Name}}" data-tier="{{.Tier}}">
+        <div class="civ-flag">
+          <img src="{{.Flag}}" width="96" height="72" alt="" loading="lazy" data-flag>
+          <span class="tier-tag">{{tr $.Lang "Tier"}} <bdi>{{.Tier}}</bdi></span>
+        </div>
+        <strong class="civ-name"><bdi>{{tr $.Lang .Name}}</bdi></strong>
+        <div class="civ-prices">
+          <span class="coin-price">
+            <img src="{{coinFace false}}" width="22" height="22" alt="">
+            <strong data-next-price>{{.Cost}}</strong><small>{{tr $.Lang "next copy"}}</small>
+          </span>
+          <small data-card-spent></small>
+        </div>
+        <div class="quantity">
+          <button type="button" class="secondary stepper" data-copy="-1" aria-label="{{tr $.Lang "Remove one"}} {{.Name}}" hidden>{{template "icon" "minus"}}</button>
+          <input type="number" min="0" max="10" name="civ[{{.Name}}]" value="{{index $.Draft .Name}}" inputmode="numeric" data-cost="{{.Cost}}" aria-label="{{tr $.Lang "Copies of"}} {{.Name}}">
+          <button type="button" class="secondary stepper" data-copy="1" aria-label="{{tr $.Lang "Add one"}} {{.Name}}" hidden>{{template "icon" "plus"}}</button>
+        </div>
+      </article>
+    {{end}}{{end}}</div>
+  </section>
+  <aside id="draft-summary" class="panel draft-summary" aria-label="{{tr .Lang "Draft summary"}}">
+    <h2>{{tr .Lang "Your lineup"}}</h2>
+    <p class="summary-balance"><img src="{{coinFace false}}" width="34" height="34" alt=""><strong data-remaining></strong><span>{{tr .Lang "coins left"}}</span></p>
+    <progress value="0" max="10" aria-label="{{tr .Lang "Seed budget spent"}}" data-budget-meter></progress>
+    <p class="draft-state" role="status" data-draft-state></p>
+    <output class="cart-total" aria-live="polite" data-total></output>
+    <p class="muted" data-lineup-empty>{{tr .Lang "Choose a civilization to begin."}}</p>
+    <ul class="plain-list draft-picks" data-lineup hidden></ul>
+    <div class="actions draft-actions">
+      {{if .DraftEligible}}<button type="submit" data-save>{{tr .Lang "Submit tournament lineup"}}</button>{{end}}
+      <button type="button" data-share-lineup data-draft-enhanced hidden>{{template "icon" "send"}} {{tr .Lang "Share image"}}</button>
+      <button type="button" class="secondary" data-copy-lineup data-draft-enhanced hidden>{{tr .Lang "Copy text"}}</button>
+      <button type="button" class="secondary" data-save-draft data-draft-enhanced hidden>{{tr .Lang "Save on this device"}}</button>
+      <button type="button" class="secondary" data-load-draft data-draft-enhanced hidden>{{tr .Lang "Load local draft"}}</button>
+      <button type="reset" class="secondary" data-draft-enhanced hidden>{{tr .Lang "Clear lineup"}}</button>
+    </div>
+    <p class="draft-help" data-copy-status role="status"></p>
+    {{if and .RegistrationOpen .DraftEligible}}<p class="draft-help">{{tr .Lang "Official lineups must have exactly five picks."}}</p>
+    {{else if not .RegistrationOpen}}<p class="draft-help">{{tr .Lang "Tournament submissions are closed. You can still save or share a practice lineup."}}</p>
+    {{else if not .Account.Player}}<a href="/login">{{tr .Lang "Sign in to submit a tournament lineup"}}</a>
+    {{else}}<a href="/register">{{tr .Lang "An approved registration is required to submit a tournament lineup."}}</a>{{end}}
+    {{if and .Account.Player (not .Account.MustChange)}}<a href="/civ-shop?lineup=latest">{{tr .Lang "Load my latest tournament lineup"}}</a>{{end}}
+  </aside>
+</form>
+{{if eq (civilizationFlag "English") "/static/flags/english.webp"}}<p class="draft-help"><a href="https://github.com/aoe4world/overlay">{{tr .Lang "Civilization flags from AoE4 World"}}</a></p>{{end}}
+{{template "tables" .}}
+{{end}}

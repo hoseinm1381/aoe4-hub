@@ -10,10 +10,10 @@ type draftBudget struct {
 	Coins int
 }
 
-var draftBudgets = []draftBudget{{"Seed A", 10}, {"Seed B", 15}, {"Seed C", 20}, {"Seed S", 6}, {"Custom", 0}}
+var draftBudgets = []draftBudget{{"Seed A", 10}, {"Seed B", 15}, {"Seed C", 20}, {"Custom", 0}}
 
-func draftBudgetFor(seed string) int {
-	for _, option := range draftBudgets {
+func draftBudgetFor(options []draftBudget, seed string) int {
+	for _, option := range options {
 		if option.Name == seed {
 			return option.Coins
 		}

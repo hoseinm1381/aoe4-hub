@@ -27,6 +27,10 @@ The report includes legacy rows whose players could not be linked, unusual serie
 
 The admin Registrations page can open a general sign-up window before a tournament exists. Choose the approved general sign-ups in tournament setup when building a roster. To tie sign-ups to a specific draft and use its approved roster automatically, open registration from that tournament. New applicants choose a password and can sign in once an admin approves them. Returning players sign in before submitting.
 
+Admins can reopen the previous general window with its existing roster, restore the linked legacy roster into a general window, and export a filtered registration CSV. During tournament setup, select **Include the last approved general roster** to populate fixtures from those approvals. Archived tournaments and historical signup rows remain separate.
+
+The public browser can save a draft locally or export a shareable image without an account. Approved players can submit official lineups while their signup window or tournament is open. The site keeps lineup history and ignores identical retries. **Catalogs → Civ Shop settings** controls the official A/B/C budgets and can pause official submissions. Both the browser and the server apply the current budget and five-pick limit.
+
 To restore legacy player access, prepare salted verifiers from a current workbook on a trusted local machine. Feed the protected output to the server's import command through a secure channel. Keep the workbook and verifier file out of Git and remove the temporary verifier file after use.
 
 ```sh
@@ -50,5 +54,7 @@ For a VPS that cannot reach Telegram directly, use the standalone [Apps Script r
 ## Artwork
 
 The public checkout uses [Lucide](https://github.com/lucide-icons/lucide/tree/a05d1700c9aad259b076faa696107d303823bec5) icons, with the [license](static/icons/LICENSE.txt) included. You can supply your own licensed coin artwork at `static/madok-coin.webp` and `static/madok-coin-back.webp`, and civilization flag WebP files named by lowercase, underscore-separated civilization name under `static/flags/`. Rebuild after adding artwork.
+
+Persian typography uses [Vazirmatn 33.003](https://github.com/rastikerdar/vazirmatn/releases/tag/v33.003), with the [SIL Open Font License](static/fonts/OFL.txt) included.
 
 The deployed community site displays the original Madok Coin from the legacy hub and civilization flags from the [AoE4 World overlay](https://github.com/aoe4world/overlay/tree/905c0119ed947154f5dccc65253de2556aba4900/src/assets/flags). Age of Empires IV © Microsoft Corporation. AoE4 Hub was created under Microsoft's [Game Content Usage Rules](https://www.xbox.com/en-US/developers/rules) using assets from Age of Empires IV. Microsoft does not endorse or sponsor AoE4 Hub.

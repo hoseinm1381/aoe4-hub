@@ -32,7 +32,8 @@ func currentSignup(q interface{ QueryRow(string, ...any) *sql.Row }) (signupTarg
 	var t signupTarget
 	err := q.QueryRow(`SELECT t.id,t.name,'' FROM tournaments t JOIN settings s ON s.key='registration_event' AND s.value=t.id
 		WHERE t.status IN ('registration','active')
-		UNION ALL SELECT '','Upcoming tournament',value FROM settings WHERE key='registration_window' AND value<>''
+		UNION ALL SELECT '',COALESCE(NULLIF((SELECT value FROM settings WHERE key='registration_window_name'),''),'Upcoming tournament'),value
+		FROM settings WHERE key='registration_window' AND value<>''
 		ORDER BY 1 DESC LIMIT 1`).Scan(&t.ID, &t.Name, &t.Window)
 	return t, err
 }
@@ -42,9 +43,95 @@ func (a *app) openRegistration() (bool, event) {
 	return err == nil, t.event
 }
 
-func (a *app) openEventRegistration() (bool, event) {
-	t, err := currentSignup(a.db)
-	return err == nil && t.ID != "", t.event
+func requireClosedSignup(tx *sql.Tx, sameWindow string) error {
+	current, err := currentSignup(tx)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && sameWindow != "" && current.Window == sameWindow) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.New("registration is already open for another roster")
+}
+
+func setGeneralWindow(tx *sql.Tx, id, name string, resetName bool) error {
+	if id == "" || len(name) > 160 {
+		return errors.New("enter a valid registration title")
+	}
+	if _, err := tx.Exec(`INSERT INTO settings VALUES('registration_window',?),('last_registration_window',?)
+		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, id, id); err != nil {
+		return err
+	}
+	if name != "" || resetName {
+		_, err := tx.Exec(`INSERT INTO settings VALUES('registration_window_name',?)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, name)
+		return err
+	}
+	return nil
+}
+
+func reopenLegacyRegistration(db *sql.DB, who account) (int, error) {
+	const window = "legacy-registration"
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if err := requireClosedSignup(tx, window); err != nil {
+		return 0, err
+	}
+	// The workbook's Registration sheet was a global roster without tournament IDs.
+	// Copy its last entry for each linked player so the imported rows stay intact.
+	result, err := tx.Exec(`INSERT INTO registrations(player_id,player_name,world_id,telegram,kind,created,decision,signup_window)
+		SELECT p.id,p.name,COALESCE(p.world_id,''),r.telegram,r.kind,r.created,'approved',?
+		FROM registrations r JOIN players p ON p.id=r.player_id
+		WHERE r.id IN (SELECT max(id) FROM registrations WHERE decision='imported' AND player_id IS NOT NULL GROUP BY player_id)
+		AND lower(p.status) NOT IN ('inactive','banned')
+		AND NOT EXISTS (SELECT 1 FROM registrations x WHERE x.signup_window=? AND x.player_id=p.id)`, window, window)
+	if err != nil {
+		return 0, err
+	}
+	var count int
+	if err := tx.QueryRow("SELECT count(*) FROM registrations WHERE signup_window=? AND decision='approved'", window).Scan(&count); err != nil {
+		return 0, err
+	}
+	if count == 0 {
+		return 0, errors.New("no linked legacy registrants were found")
+	}
+	var previous string
+	_ = tx.QueryRow("SELECT value FROM settings WHERE key='last_registration_window'").Scan(&previous)
+	if err := setGeneralWindow(tx, window, "", previous != window); err != nil {
+		return 0, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n != 0 || previous != window {
+		if err := audit(tx, who.Name, "reopen_legacy_registration", window, "Preserved legacy registrations"); err != nil {
+			return 0, err
+		}
+	}
+	return count, tx.Commit()
+}
+
+func generalRosterCandidates(db *sql.DB) (map[int64]bool, error) {
+	rows, err := db.Query(`SELECT DISTINCT p.id FROM registrations r JOIN players p ON p.id=r.player_id
+		WHERE r.signup_window=(SELECT value FROM settings WHERE key='last_registration_window')
+		AND r.decision='approved' AND lower(p.status) NOT IN ('inactive','banned')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make(map[int64]bool)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
 }
 
 func (a *app) registerPage(w http.ResponseWriter, r *http.Request) {
