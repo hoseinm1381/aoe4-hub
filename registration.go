@@ -167,7 +167,22 @@ func (a *app) registrationPage(w http.ResponseWriter, r *http.Request, submit bo
 	}
 	var stored signupFields
 	if p.Account.Player != 0 && p.RegistrationOpen {
-		err := a.db.QueryRow(`SELECT name,COALESCE(world_id,''),telegram_handle FROM players WHERE id=?`, p.Account.Player).
+		err := a.db.QueryRow(`SELECT decision FROM registrations
+			WHERE player_id=? AND tournament_id IS ? AND signup_window=? AND decision IN ('approved','pending')
+			ORDER BY decision LIMIT 1`, p.Account.Player, blank(target.ID), target.Window).Scan(&p.SignupStatus)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			a.fail(w, r, false, err)
+			return
+		}
+		if p.SignupStatus != "" {
+			status := http.StatusOK
+			if submit {
+				status = http.StatusConflict
+			}
+			respond(status, "")
+			return
+		}
+		err = a.db.QueryRow(`SELECT name,COALESCE(world_id,''),telegram_handle FROM players WHERE id=?`, p.Account.Player).
 			Scan(&stored.Name, &stored.World, &stored.Telegram)
 		if err != nil {
 			a.fail(w, r, false, err)

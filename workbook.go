@@ -19,8 +19,9 @@ type sourceSheet struct {
 }
 
 type sourceRow struct {
-	Number int
-	Cells  []string
+	Number       int
+	Cells        []string
+	NumericCells map[int]bool
 }
 
 type sourceRecord map[string]string
@@ -45,7 +46,18 @@ func (s sourceSheet) records(key string) []sourceRecord {
 		line := make(sourceRecord)
 		for index, cell := range row.Cells {
 			if index < len(header) && header[index] != "" {
-				line[keyName(header[index])] = strings.TrimSpace(cell)
+				field := keyName(header[index])
+				value := strings.TrimSpace(cell)
+				// Google Sheets stores numeric PINs as whole numbers in Apps Script.
+				// Its XLSX export may append decimal zeroes to the same value.
+				if field == "web_pin" && row.NumericCells[index] {
+					whole, fraction, decimal := strings.Cut(value, ".")
+					if decimal && whole != "" && fraction != "" &&
+						strings.Trim(whole, "0123456789") == "" && strings.Trim(fraction, "0") == "" {
+						value = whole
+					}
+				}
+				line[field] = value
 			}
 		}
 		if line[key] != "" {
@@ -151,6 +163,7 @@ func workbookData(filename string) ([]sourceSheet, string, error) {
 		dest := sourceSheet{Name: sheet.Name, Visibility: state}
 		for _, row := range xmlSheet.Rows {
 			var cells []string
+			var numericCells map[int]bool
 			for _, cell := range row.Cells {
 				value := cell.Value
 				switch cell.Type {
@@ -180,9 +193,15 @@ func workbookData(filename string) ([]sourceSheet, string, error) {
 					cells = append(cells, "")
 				}
 				cells[column-1] = value
+				if strings.EqualFold(sheet.Name, "Players") && (cell.Type == "n" || cell.Type == "") {
+					if numericCells == nil {
+						numericCells = make(map[int]bool)
+					}
+					numericCells[column-1] = true
+				}
 			}
 			if len(cells) > 0 {
-				dest.Rows = append(dest.Rows, sourceRow{row.Number, cells})
+				dest.Rows = append(dest.Rows, sourceRow{Number: row.Number, Cells: cells, NumericCells: numericCells})
 			}
 		}
 		sheets = append(sheets, dest)

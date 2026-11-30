@@ -68,6 +68,7 @@ type page struct {
 	Signup                                                            signupFields
 	SignupScope                                                       string
 	SignupRoster                                                      []string
+	SignupStatus                                                      string
 	SignupFixedWorld, SignupFixedTelegram                             bool
 	Civs                                                              []civOption
 	Maps                                                              []string

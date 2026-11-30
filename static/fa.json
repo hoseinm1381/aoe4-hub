@@ -69,6 +69,8 @@
   "Approved players will appear here.": "بازیکنان تأییدشده اینجا نمایش داده می‌شوند.",
   "Already a player?": "قبلاً عضو شده‌اید؟",
   "Sign in with your player name and password or legacy PIN.": "با نام بازیکن و رمز عبور یا پین قبلی وارد شوید.",
+  "You're already registered and approved for this event.": "ثبت‌نام شما برای این رویداد تأیید شده است.",
+  "Your registration is awaiting admin review.": "ثبت‌نام شما در انتظار بررسی مدیر است.",
   "In-game name": "نام داخل بازی",
   "Telegram username or profile link": "نام کاربری یا لینک تلگرام",
   "AoE4 World ID or profile link": "شناسه یا لینک پروفایل AoE4 World",
@@ -335,5 +337,16 @@
   "Refresh predictions": "تازه‌سازی پیش‌بینی‌ها",
   "Contact opponent": "تماس با حریف",
   "Grand final format": "فرمت فینال نهایی",
-  "Use playoff format": "استفاده از فرمت پلی‌آف"
+  "Use playoff format": "استفاده از فرمت پلی‌آف",
+  "Switch theme": "تغییر تم رنگی",
+  "Toggle sound effects": "روشن یا خاموش کردن صداها",
+  "Surprise me!": "چیدمان تصادفی!",
+  "Dark Age": "عصر تاریکی",
+  "Feudal Age": "عصر فئودال",
+  "Castle Age": "عصر قلعه",
+  "Imperial Age": "عصر امپراتوری",
+  "Click Age Up to advance your empire!": "برای ارتقای امپراتوری روی ارتقای عصر کلیک کنید!",
+  "Age Up!": "ارتقای عصر!",
+  "Wololo!": "ولولو!",
+  "matches": "مسابقه"
 }

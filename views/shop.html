@@ -9,6 +9,7 @@
     <button type="button" class="coin-flip" data-coin-flip data-coin-front="{{coinFace false}}" data-coin-back="{{coinFace true}}" data-front-label="{{tr .Lang "Front"}}" data-back-label="{{tr .Lang "Reverse"}}" hidden aria-label="{{tr .Lang "Flip Madok Coin"}}" aria-pressed="false">
       <img src="{{coinFace false}}" width="108" height="108" alt="" data-coin-face>
       <span data-coin-side>{{tr .Lang "Front"}}</span>
+      <span class="coin-streak" data-coin-streak hidden></span>
     </button>
     <noscript><img src="{{coinFace false}}" width="108" height="108" alt="Madok Coin"></noscript>
     {{else}}<img src="{{coinFace false}}" width="108" height="108" alt="">{{end}}
@@ -31,6 +32,14 @@
       <label data-draft-enhanced hidden>{{tr .Lang "Tier"}}<select data-civ-tier>
         <option value="">{{tr .Lang "All tiers"}}</option><option>S</option><option>A</option><option>B</option><option>C</option><option>D</option>
       </select></label>
+      <div class="tier-pills" data-draft-enhanced hidden role="group" aria-label="{{tr .Lang "Tier"}}">
+        <button type="button" class="tier-pill" data-pill-tier="" aria-pressed="true">✨ {{tr .Lang "All tiers"}}</button>
+        <button type="button" class="tier-pill" data-pill-tier="S" aria-pressed="false">👑 S</button>
+        <button type="button" class="tier-pill" data-pill-tier="A" aria-pressed="false">🔥 A</button>
+        <button type="button" class="tier-pill" data-pill-tier="B" aria-pressed="false">⚔️ B</button>
+        <button type="button" class="tier-pill" data-pill-tier="C" aria-pressed="false">🛡️ C</button>
+        <button type="button" class="tier-pill" data-pill-tier="D" aria-pressed="false">🌿 D</button>
+      </div>
     </div>
     <p class="muted" data-civ-empty hidden>{{tr .Lang "No civilizations match those filters."}}</p>
     <div class="civ-grid">{{range .Civs}}{{if .Cost}}
@@ -43,7 +52,7 @@
         <div class="civ-prices">
           <span class="coin-price">
             <img src="{{coinFace false}}" width="22" height="22" alt="">
-            <strong data-next-price>{{.Cost}}</strong><small>{{tr $.Lang "next copy"}}</small>
+            <strong data-next-price>{{.Cost}}</strong> <small>{{tr $.Lang "next copy"}}</small>
           </span>
           <small data-card-spent></small>
         </div>
@@ -56,7 +65,7 @@
     {{end}}{{end}}</div>
   </section>
   <aside id="draft-summary" class="panel draft-summary" aria-label="{{tr .Lang "Draft summary"}}">
-    <h2>{{tr .Lang "Your lineup"}}</h2>
+    <h2>🪙 {{tr .Lang "Your lineup"}}</h2>
     <p class="summary-balance"><img src="{{coinFace false}}" width="34" height="34" alt=""><strong data-remaining></strong><span>{{tr .Lang "coins left"}}</span></p>
     <progress value="0" max="10" aria-label="{{tr .Lang "Seed budget spent"}}" data-budget-meter></progress>
     <p class="draft-state" role="status" data-draft-state></p>
@@ -66,6 +75,7 @@
     <div class="actions draft-actions">
       {{if .DraftEligible}}<button type="submit" data-save>{{tr .Lang "Submit tournament lineup"}}</button>{{end}}
       <button type="button" data-share-lineup data-draft-enhanced hidden>{{template "icon" "send"}} {{tr .Lang "Share image"}}</button>
+      <button type="button" class="secondary" data-randomize-draft data-draft-enhanced hidden>🎲 {{tr .Lang "Surprise me!"}}</button>
       <button type="button" class="secondary" data-copy-lineup data-draft-enhanced hidden>{{tr .Lang "Copy text"}}</button>
       <button type="button" class="secondary" data-save-draft data-draft-enhanced hidden>{{tr .Lang "Save on this device"}}</button>
       <button type="button" class="secondary" data-load-draft data-draft-enhanced hidden>{{tr .Lang "Load local draft"}}</button>

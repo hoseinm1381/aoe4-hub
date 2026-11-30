@@ -13,9 +13,10 @@ function setupDraft(form) {
   const $ = (name) => form.querySelector('[data-' + name + ']');
   const seed = $('seed'), custom = $('custom'), minimum = $('minimum');
   const search = $('civ-search'), tier = $('civ-tier'), shareStatus = $('copy-status');
-  const copy = $('copy-lineup'), imageExport = $('share-lineup');
+  const copy = $('copy-lineup'), imageExport = $('share-lineup'), randomize = $('randomize-draft');
   const save = $('save'), saveLocal = $('save-draft'), loadLocal = $('load-draft');
   const balance = $('remaining'), mobile = $('mobile-tally');
+  const tierPills = Array.from(form.querySelectorAll('[data-pill-tier]'));
   const cards = Array.from(form.querySelectorAll('[data-civ-card]'), (element) => {
     const input = element.querySelector('[data-cost]');
     return {
@@ -30,6 +31,9 @@ function setupDraft(form) {
   const storageKey = 'aoe4.civ-shop.draft.v1';
   let lineup = [];
   let copyText = '';
+  let wasFull = false;
+
+  function fx() { return window.aoe4FX || { play() {}, confetti() {}, pop() {} }; }
 
   function limits() {
     const practice = seed.value === 'Custom';
@@ -56,6 +60,12 @@ function setupDraft(form) {
     return next;
   }
 
+  function syncTierPills() {
+    for (const pill of tierPills) {
+      pill.setAttribute('aria-pressed', String(pill.dataset.pillTier === tier.value));
+    }
+  }
+
   function filter() {
     const query = search.value.trim().toLowerCase();
     let visible = 0;
@@ -65,12 +75,34 @@ function setupDraft(form) {
       if (!card.element.hidden) visible++;
     }
     $('civ-empty').hidden = visible > 0;
+    syncTierPills();
+  }
+
+  function animateCard(card, delta, costDelta) {
+    card.element.classList.remove('pop-anim');
+    void card.element.offsetWidth;
+    card.element.classList.add('pop-anim');
+    const rect = card.element.getBoundingClientRect();
+    if (delta > 0) {
+      fx().play('coin');
+      fx().pop(rect.left + rect.width / 2, rect.top + 18, `−${number.format(costDelta)} 🪙`);
+    } else if (delta < 0) {
+      fx().play('remove');
+      fx().pop(rect.left + rect.width / 2, rect.top + 18, `+${number.format(costDelta)} 🪙`);
+    }
   }
 
   function render() {
     const practice = shop.seed === 'Custom';
     const left = shop.budget - shop.spent;
     const slotsFull = shop.count >= shop.cap;
+    if (slotsFull && !wasFull) {
+      fx().play('ageup');
+      const summaryRect = document.getElementById('draft-summary')?.getBoundingClientRect();
+      if (summaryRect) fx().confetti(summaryRect.left + summaryRect.width / 2, summaryRect.top + 60, 32);
+    }
+    wasFull = slotsFull;
+
     $('custom-label').hidden = !practice;
     $('minimum-label').hidden = !practice;
     const meter = $('budget-meter');
@@ -98,13 +130,13 @@ function setupDraft(form) {
       if (card.qty) lineup.push(card);
     }
     $('draft-state').textContent = slotsFull
-      ? say('Lineup complete.', 'ترکیب کامل است.')
+      ? say('🎉 Lineup complete!', '🎉 ترکیب کامل شد!')
       : left === 0
         ? say('Out of coins. Remove a pick to free up budget.', 'سکه تمام شد. برای آزاد کردن بودجه یک انتخاب را کم کنید.')
         : cards.length && !cards.some((card) => !card.more.disabled)
           ? say('No further picks fit the remaining budget.', 'با بودجه باقی‌مانده خرید دیگری ممکن نیست.')
           : practice && shop.count >= shop.goal
-            ? say('Practice target reached.', 'به هدف تمرین رسیدید.')
+            ? say('🎉 Practice target reached!', '🎉 به هدف تمرین رسیدید!')
             : low ? say('Coins are running low.', 'سکه‌ها رو به پایان‌اند.') : '';
     const list = $('lineup');
     $('lineup-empty').hidden = lineup.length > 0;
@@ -121,7 +153,13 @@ function setupDraft(form) {
       remove.type = 'button';
       remove.textContent = '−';
       remove.setAttribute('aria-label', say('Remove one ', 'حذف یک نسخه از ') + card.name);
-      remove.addEventListener('click', () => { setQty(card, card.qty - 1); render(); card.less.focus(); });
+      remove.addEventListener('click', () => {
+        const refunded = nextDraftPrice(card.base, card.qty - 1);
+        setQty(card, card.qty - 1);
+        animateCard(card, -1, refunded);
+        render();
+        card.less.focus();
+      });
       row.append(flag, name, remove);
       return row;
     }));
@@ -146,6 +184,7 @@ function setupDraft(form) {
       const requested = Number(Object.hasOwn(saved.picks, card.name) ? saved.picks[card.name] : 0);
       if (setQty(card, requested) !== requested) adjusted = true;
     }
+    wasFull = shop.count >= shop.cap;
     render();
     if (adjusted) shareStatus.textContent = say('The lineup was adjusted to fit current prices and limits.', 'ترکیب با قیمت‌ها و محدودیت‌های فعلی تنظیم شد.');
     return adjusted ? 'adjusted' : 'restored';
@@ -165,10 +204,27 @@ function setupDraft(form) {
   }
 
   for (const control of form.querySelectorAll('[data-draft-enhanced]')) control.hidden = false;
+  for (const pill of tierPills) {
+    pill.addEventListener('click', () => {
+      tier.value = pill.dataset.pillTier;
+      filter();
+      fx().play('flip');
+    });
+  }
   for (const card of cards) {
     card.less.hidden = card.more.hidden = false;
-    card.less.addEventListener('click', () => { setQty(card, card.qty - 1); render(); });
-    card.more.addEventListener('click', () => { setQty(card, card.qty + 1); render(); });
+    card.less.addEventListener('click', () => {
+      const refunded = nextDraftPrice(card.base, card.qty - 1);
+      setQty(card, card.qty - 1);
+      animateCard(card, -1, refunded);
+      render();
+    });
+    card.more.addEventListener('click', () => {
+      const price = nextDraftPrice(card.base, card.qty);
+      setQty(card, card.qty + 1);
+      animateCard(card, 1, price);
+      render();
+    });
     card.input.addEventListener('input', () => {
       const empty = card.input.value === '';
       setQty(card, card.input.value);
@@ -180,15 +236,44 @@ function setupDraft(form) {
   for (const control of [seed, custom, minimum]) control.addEventListener('change', applyLimits);
   search.addEventListener('input', filter);
   tier.addEventListener('change', filter);
+
+  if (randomize) {
+    randomize.addEventListener('click', () => {
+      for (const card of cards) setQty(card, 0);
+      wasFull = false;
+      const targetPicks = Math.min(shop.goal, isFinite(shop.cap) ? shop.cap : shop.goal);
+      let safety = 0;
+      while (shop.count < targetPicks && safety++ < 200) {
+        const left = shop.budget - shop.spent;
+        const remainingSlots = targetPicks - shop.count;
+        const minCheapest = Math.min(...cards.map((c) => c.base));
+        const affordable = cards.filter((c) => {
+          const p = nextDraftPrice(c.base, c.qty);
+          return c.qty < 10 && p <= left - (remainingSlots - 1) * minCheapest;
+        });
+        const pool = affordable.length ? affordable : cards.filter((c) => c.qty < 10 && nextDraftPrice(c.base, c.qty) <= left);
+        if (!pool.length) break;
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        setQty(pick, pick.qty + 1);
+      }
+      render();
+      shareStatus.textContent = say('🎲 Surprise lineup drafted!', '🎲 ترکیب تصادفی آماده شد!');
+    });
+  }
+
   form.addEventListener('reset', (event) => {
     event.preventDefault();
     for (const card of cards) setQty(card, 0);
+    wasFull = false;
     shareStatus.textContent = '';
+    fx().play('remove');
     render();
   });
-  copy.addEventListener('click', async () => {
+  copy.addEventListener('click', async (e) => {
     try {
       await navigator.clipboard.writeText(copyText);
+      fx().play('coin');
+      fx().confetti(e.clientX, e.clientY, 14);
       shareStatus.textContent = say('Lineup copied.', 'ترکیب کپی شد.');
     } catch {
       shareStatus.textContent = say('Clipboard unavailable. Use the image or select the lineup text.', 'کلیپ‌بورد در دسترس نیست. از تصویر استفاده کنید یا متن ترکیب را انتخاب کنید.');
@@ -201,6 +286,7 @@ function setupDraft(form) {
         picks: Object.fromEntries(lineup.map((card) => [card.name, card.qty]))
       }));
       loadLocal.disabled = false;
+      fx().play('coin');
       shareStatus.textContent = say('Draft saved on this browser.', 'ترکیب در همین مرورگر ذخیره شد.');
     } catch {
       shareStatus.textContent = say('Browser storage is unavailable. Try sharing an image.', 'فضای ذخیره مرورگر در دسترس نیست. تصویر ترکیب را دریافت کنید.');
@@ -209,7 +295,10 @@ function setupDraft(form) {
   loadLocal.addEventListener('click', () => {
     try {
       const loaded = restoreDraft(JSON.parse(localStorage.getItem(storageKey)));
-      if (loaded === 'restored') shareStatus.textContent = say('Local draft loaded.', 'ترکیب ذخیره‌شده بارگذاری شد.');
+      if (loaded === 'restored') {
+        fx().play('coin');
+        shareStatus.textContent = say('Local draft loaded.', 'ترکیب ذخیره‌شده بارگذاری شد.');
+      }
       if (!loaded) loadLocal.disabled = true;
     } catch {
       loadLocal.disabled = true;
@@ -234,6 +323,7 @@ function setupDraft(form) {
       link.click();
       const source = link.href;
       setTimeout(() => URL.revokeObjectURL(source), 10000);
+      fx().play('ageup');
       shareStatus.textContent = say('Lineup image downloaded.', 'تصویر ترکیب دانلود شد.');
     } catch {
       shareStatus.textContent = say('Could not create the lineup image. Try copying the text.', 'ساخت تصویر ممکن نبود. متن ترکیب را کپی کنید.');
@@ -253,50 +343,64 @@ async function draftImage(shop, lineup, coinPath, fa) {
     return image.decode().then(() => image, () => null);
   }
   const [coin, ...flags] = await Promise.all([coinPath, ...lineup.map((card) => card.flag)].map(loadImage));
-  if (fa && document.fonts) await document.fonts.load('600 40px Vazirmatn');
-  const width = 1120, rowHeight = 111, rows = Math.ceil(lineup.length / 2);
+  if (fa && document.fonts) await document.fonts.load('700 40px Vazirmatn');
+  const width = 1120, rowHeight = 114, rows = Math.ceil(lineup.length / 2);
   const canvas = document.createElement('canvas');
   canvas.width = width;
-  canvas.height = 253 + rows * rowHeight;
+  canvas.height = 260 + rows * rowHeight;
   const ctx = canvas.getContext('2d');
   const background = ctx.createLinearGradient(0, 0, width, canvas.height);
-  background.addColorStop(0, '#222743');
-  background.addColorStop(1, '#101725');
+  background.addColorStop(0, '#251a58');
+  background.addColorStop(0.5, '#4c1d95');
+  background.addColorStop(1, '#7c2d12');
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, width, canvas.height);
-  ctx.fillStyle = '#eabb73';
-  ctx.fillRect(0, 0, width, 7);
-  if (coin) ctx.drawImage(coin, fa ? 53 : width - 152, 49, 99, 99);
+  const bar = ctx.createLinearGradient(0, 0, width, 0);
+  bar.addColorStop(0, '#e11d48');
+  bar.addColorStop(0.35, '#fbbf24');
+  bar.addColorStop(0.7, '#10b981');
+  bar.addColorStop(1, '#3b82f6');
+  ctx.fillStyle = bar;
+  ctx.fillRect(0, 0, width, 10);
+  if (coin) ctx.drawImage(coin, fa ? 53 : width - 152, 48, 102, 102);
   ctx.textAlign = fa ? 'right' : 'left';
   ctx.direction = fa ? 'rtl' : 'ltr';
   const edge = fa ? width - 55 : 55;
-  ctx.font = '600 27px system-ui, sans-serif';
-  ctx.fillText('AoE4 Hub', edge, 64);
-  ctx.fillStyle = '#f4f3fc';
-  ctx.font = '700 58px Vazirmatn, system-ui, sans-serif';
-  ctx.fillText(fa ? 'ترکیب تمدن‌ها' : 'Civilization lineup', edge, 133);
-  ctx.font = '500 29px system-ui, sans-serif';
-  ctx.fillStyle = '#adb9d6';
-  ctx.fillText(shop.seed + '   ·   ' + shop.count + ' / ' + shop.goal + '   ·   ' + shop.spent + ' / ' + shop.budget + ' ◉', edge, 183);
-  const colors = {S: '#523548', A: '#59472e', B: '#2d4565', C: '#25514f', D: '#3b4e37'};
+  ctx.fillStyle = '#fde047';
+  ctx.font = '800 26px system-ui, sans-serif';
+  ctx.fillText('⚔️ AoE4 Hub', edge, 66);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 56px Vazirmatn, system-ui, sans-serif';
+  ctx.fillText(fa ? 'ترکیب تمدن‌ها' : 'Civilization lineup', edge, 134);
+  ctx.font = '600 28px system-ui, sans-serif';
+  ctx.fillStyle = '#e9d5ff';
+  ctx.fillText(shop.seed + '   ·   ' + shop.count + ' / ' + shop.goal + '   ·   ' + shop.spent + ' / ' + shop.budget + ' 🪙', edge, 184);
+  const colors = {S: '#831843', A: '#9a3412', B: '#1e3a8a', C: '#065f46', D: '#365314'};
+  const borders = {S: '#f472b6', A: '#fbbf24', B: '#60a5fa', C: '#34d399', D: '#a3e635'};
   ctx.direction = 'ltr';
   ctx.textAlign = 'left';
   for (let i = 0; i < lineup.length; i++) {
-    const card = lineup[i], x = 54 + i % 2 * 512, y = 215 + Math.floor(i / 2) * rowHeight;
+    const card = lineup[i], x = 54 + i % 2 * 512, y = 218 + Math.floor(i / 2) * rowHeight;
     ctx.fillStyle = colors[card.tier] || '#29334a';
-    ctx.fillRect(x, y, 501, 97);
+    ctx.strokeStyle = borders[card.tier] || '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, 500, 98, 16);
+    else ctx.rect(x, y, 500, 98);
+    ctx.fill();
+    ctx.stroke();
     if (flags[i]) {
       const flag = flags[i];
       const scale = Math.min(80 / flag.naturalWidth, 80 / flag.naturalHeight);
       const w = flag.naturalWidth * scale, h = flag.naturalHeight * scale;
-      ctx.drawImage(flag, x + 12 + (80 - w) / 2, y + 9 + (80 - h) / 2, w, h);
+      ctx.drawImage(flag, x + 14 + (80 - w) / 2, y + 9 + (80 - h) / 2, w, h);
     }
-    ctx.fillStyle = '#f4f3fc';
-    ctx.font = '700 26px Vazirmatn, system-ui, sans-serif';
-    ctx.fillText(card.display, x + 104, y + 40, 371);
-    ctx.fillStyle = '#ecd298';
-    ctx.font = '500 20px system-ui, sans-serif';
-    ctx.fillText(card.tier + '     ×' + card.qty + '     ' + draftSpend(card.base, card.qty) + ' ◉', x + 104, y + 72);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 26px Vazirmatn, system-ui, sans-serif';
+    ctx.fillText(card.display, x + 108, y + 42, 370);
+    ctx.fillStyle = '#fde047';
+    ctx.font = '700 21px system-ui, sans-serif';
+    ctx.fillText('Tier ' + card.tier + '   ·   ×' + card.qty + '   ·   ' + draftSpend(card.base, card.qty) + ' 🪙', x + 108, y + 75);
   }
   return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('PNG unavailable')), 'image/png'));
 }

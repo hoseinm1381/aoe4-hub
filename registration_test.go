@@ -18,10 +18,18 @@ func TestLegacyPINRestoresPlayerAndRequiresPasswordChange(t *testing.T) {
 	if err := setAccount(db, "Other Username", "existing-password-123", "43", false); err != nil {
 		t.Fatal(err)
 	}
-	const pin = "T4-z9/"
-	rows := []sourceRecord{
-		{"player_name": "Réturning Player", "aoe4_world_id": "42", "web_pin": pin},
-		{"player_name": "Existing Player", "aoe4_world_id": "43", "web_pin": "another"},
+	const pin = "1478"
+	sheet := sourceSheet{
+		Name: "Players",
+		Rows: []sourceRow{
+			{Cells: []string{"player_name", "aoe4_world_id", "web_pin"}},
+			{Cells: []string{"Réturning Player", "42", pin + ".00"}, NumericCells: map[int]bool{2: true}},
+			{Cells: []string{"Existing Player", "43", "0042.0"}},
+		},
+	}
+	rows := sheet.records("player_name")
+	if rows[0]["web_pin"] != pin || rows[1]["web_pin"] != "0042.0" {
+		t.Fatal("numeric PINs should match Apps Script while text PINs retain their original format")
 	}
 	var payload bytes.Buffer
 	if err := writeLegacyAccess(rows, &payload); err != nil {
@@ -63,6 +71,19 @@ func TestLegacyPINRestoresPlayerAndRequiresPasswordChange(t *testing.T) {
 	}, cookie)
 	if rotated.Code != http.StatusSeeOther {
 		t.Fatalf("PIN change: %d", rotated.Code)
+	}
+	if _, err := db.Exec(`INSERT INTO settings(key,value) VALUES ('registration_window','test-roster');
+		INSERT INTO registrations(player_id,player_name,world_id,telegram,kind,created,decision,signup_window)
+		VALUES(1,'Réturning Player','42','','Returning','','approved','test-roster');`); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/register", nil)
+	req.AddCookie(rotated.Result().Cookies()[0])
+	signup := httptest.NewRecorder()
+	handler.ServeHTTP(signup, req)
+	if signup.Code != http.StatusOK || !strings.Contains(signup.Body.String(), "already registered and approved") ||
+		strings.Contains(signup.Body.String(), `action="/register"`) {
+		t.Fatal("the approved player should see their status without a duplicate signup form")
 	}
 	if failed := requestForm(handler, "/login", form, nil); failed.Code != http.StatusUnauthorized {
 		t.Fatalf("old PIN still accepted: %d", failed.Code)

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=lineups">
-<script src="/static/site.js?v=lineups" defer></script>
-{{if eq .View "civshop"}}<script src="/static/draft.js?v=lineups" defer></script>{{end}}
+<link rel="stylesheet" href="/static/site.css?v=imperial2">
+<script src="/static/site.js?v=imperial2" defer></script>
+{{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial2" defer></script>{{end}}
 </head>
 <body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}">
 <a class="skip" href="#content">{{tr $.Lang "Skip to content"}}</a>
@@ -16,6 +16,8 @@
     <a class="brand" href="{{if .Admin}}{{.Prefix}}/{{else}}/{{end}}"><span class="brand-mark" aria-hidden="true">IV</span><span>AoE4 Hub{{if .Admin}}<small>{{tr $.Lang "Administration"}}</small>{{end}}</span></a>
     {{if not .Admin}}<nav aria-label="{{tr .Lang "Main navigation"}}" class="nav desktop-nav">{{template "navigation-links" .}}</nav>{{end}}
     <div class="account-nav">
+      <button type="button" class="secondary compact icon-toggle" data-theme-toggle aria-label="{{tr .Lang "Switch theme"}}" title="{{tr .Lang "Switch theme"}}"><span data-theme-icon aria-hidden="true">🌙</span></button>
+      <button type="button" class="secondary compact icon-toggle" data-sfx-toggle aria-label="{{tr .Lang "Toggle sound effects"}}" title="{{tr .Lang "Toggle sound effects"}}" aria-pressed="false"><span data-sfx-icon aria-hidden="true">🔇</span></button>
       <a class="secondary compact language-switch" href="{{.LocaleURL}}" lang="{{if eq .Lang "fa"}}en{{else}}fa{{end}}">{{.LocaleLabel}}</a>
       {{if .Account.ID}}<form method="post" action="{{.Prefix}}/logout"><button class="secondary compact" type="submit">{{tr $.Lang "Sign out"}}</button></form>
       {{else if not .Admin}}<a class="secondary compact player-nav" href="/player">{{template "icon" "user-round"}}<span>{{tr $.Lang "Player dashboard"}}</span></a>{{end}}
@@ -62,7 +64,7 @@
   {{end}}
 </main>
 </div>
-<footer class="footer"><div><span>AoE4 Hub</span>{{if .Admin}}<a href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{else}}
+<footer class="footer"><div><strong>⚔️ AoE4 Hub</strong>{{if .Admin}}<a href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{else}}
 <a href="https://discord.gg/5hRSHesJ">Discord</a><a href="https://t.me/persianaoe4">Telegram</a><a href="https://aoe4world.com/">AoE4 World</a>
 <p class="asset-credit">Age of Empires IV © Microsoft Corporation. AoE4 Hub was created under Microsoft’s <a href="https://www.xbox.com/en-US/developers/rules">Game Content Usage Rules</a> using assets from Age of Empires IV. Microsoft does not endorse or sponsor AoE4 Hub.</p>{{end}}</div></footer>
 </body>
@@ -76,7 +78,7 @@
 {{range .Cards}}<a href="{{.Href}}" class="metric"><div>{{template "icon" (metricIcon .Label)}}<span>{{tr $.Lang .Label}}</span></div><strong>{{.Value}}</strong></a>{{end}}
 </div>{{end}}
 
-{{define "tables"}}{{range .Tables}}<section class="panel">
+{{define "tables"}}{{range .Tables}}<section class="panel" data-rich-table="{{.Title}}">
 <h2>{{tr $.Lang .Title}}</h2>
 {{if .Rows}}<div class="table-wrap" tabindex="0" role="region" aria-label="{{.Title}}"><table>
 <thead><tr>{{range .Columns}}<th scope="col">{{tr $.Lang .}}</th>{{end}}</tr></thead>
