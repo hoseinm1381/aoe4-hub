@@ -1,0 +1,153 @@
+{{define "home"}}
+<section class="hero">
+<div class="hero-copy">
+  <p class="eyebrow">Persian AoE4 community</p>
+  <h1>Age of Empires IV<br><em>Tournament Hub</em></h1>
+  <p>Find your next match, follow the standings, and build your civilization lineup.</p>
+  <div class="actions">
+    {{if .RegistrationOpen}}<a class="button" href="/register">{{template "icon" "clipboard-check"}} Register for the next event</a>{{else}}<a class="button" href="/tournaments">{{template "icon" "trophy"}} Browse tournaments</a>{{end}}
+    <a class="secondary" href="/player">{{template "icon" "swords"}} My matches</a>
+  </div>
+</div>
+<div class="hero-side">
+  <div class="banner-display" aria-hidden="true">
+    <img src="{{civilizationFlag "Abbasid Dynasty"}}" width="86" height="86" alt="">
+    <img src="{{civilizationFlag "English"}}" width="106" height="106" alt="">
+    <img src="{{civilizationFlag "Byzantines"}}" width="86" height="86" alt="">
+  </div>
+  <section class="event-brief" aria-label="Tournament status">
+    {{if .Events}}{{with index .Events 0}}<span class="status">Active tournament</span><a href="/tournament/{{.ID}}">{{.Name}}</a>{{end}}
+    {{else}}<span class="status">{{if .RegistrationOpen}}Registration open{{else}}Between tournaments{{end}}</span>
+    <a href="{{if .RegistrationOpen}}/register{{else}}/tournaments{{end}}">{{if .RegistrationOpen}}See the next event{{else}}Explore past tournaments{{end}}</a>{{end}}
+  </section>
+</div>
+</section>
+{{template "cards" .}}
+{{if .Events}}
+<section class="section">
+  <div class="section-head"><h2>Active tournaments</h2><a href="/tournaments">Tournament archive</a></div>
+  <div class="event-grid">{{range .Events}}{{template "event-card" .}}{{end}}</div>
+</section>{{end}}
+<section class="section">
+<div class="section-head"><h2>Tools</h2></div>
+<div class="event-grid">
+  <a class="tile tool-tile" href="/civ-shop"><img class="coin-small" src="{{coinFace false}}" width="30" height="30" alt=""><strong>Civ Shop</strong><span>Draft a lineup with Madok Coins.</span></a>
+  <a class="tile tool-tile" href="/predictions">{{template "icon" "list-checks"}}<strong>Predictions</strong><span>Check points and recent results.</span></a>
+  <a class="tile tool-tile" href="/team-elo">{{template "icon" "chart-no-axes-column"}}<strong>Team Elo</strong><span>Compare ranked ratings for up to three players.</span></a>
+</div>
+</section>
+{{end}}
+
+{{define "event-card"}}<a class="tile" href="/tournament/{{.ID}}">
+<div class="meta"><span class="status">{{label .Status}}</span><span>{{label .Kind}}</span></div>
+<strong>{{.Name}}</strong>
+<span>{{if .Winner}}Champion · {{.Winner}}{{else}}{{.Matches}} matches{{end}}</span>
+{{if .Starts}}<small>{{.Starts}}{{if .Ends}} to {{.Ends}}{{end}}</small>{{end}}
+</a>{{end}}
+
+{{define "tournaments"}}
+<div class="section-head"><p class="muted">Brackets, schedules, and past champions.</p><a class="secondary compact" href="/register">Registration</a></div>
+<div class="event-grid">{{range .Events}}{{template "event-card" .}}{{else}}<div class="panel empty">No tournaments to show.</div>{{end}}</div>
+{{end}}
+
+{{define "tournament"}}
+<div class="hero-summary">
+<span class="status">{{label .Event.Status}}</span><span>{{label .Event.Kind}}</span>{{if .Event.Starts}}<span>{{.Event.Starts}}{{if .Event.Ends}} to {{.Event.Ends}}{{end}}</span>{{end}}
+{{if .Event.Winner}}<strong>Champion · {{.Event.Winner}}</strong>{{end}}
+</div>
+{{if .Standings}}<section class="panel"><h2>Standings</h2><div class="table-wrap" tabindex="0" role="region" aria-label="Standings"><table>
+<thead><tr><th scope="col">Stage</th><th scope="col">Player</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Game difference</th></tr></thead>
+<tbody>{{range .Standings}}<tr><td>{{.Stage}}</td><td>{{.Name}}</td><td>{{.Wins}}</td><td>{{.Losses}}</td><td>{{.Difference}}</td></tr>{{end}}</tbody>
+</table></div></section>{{end}}
+<section class="section"><h2>Matches</h2>
+<div class="bracket">{{range .Stages}}<section class="panel round"><h3>{{.Name}}</h3>
+{{range .Rows}}<div class="fixture"><div><strong>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}}</strong><span class="vs">vs</span><strong>{{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</strong></div>
+<div><span>{{.Format}} · {{.DisplayStatus}}</span>{{if .Scores}}<strong>{{.Scores}}</strong>{{else if .Winner}}<strong>{{.Winner}}</strong>{{end}}</div></div>{{end}}</section>
+{{else}}<p class="muted">No matches have been recorded for this tournament.</p>{{end}}</div></section>
+{{end}}
+
+{{define "register"}}
+<section class="panel form-panel">
+{{if .RegistrationOpen}}<h2>{{.Event.Name}}</h2>
+<form method="post" action="/register" class="fields">
+<label>Player name<input required name="name" minlength="2" maxlength="80"></label>
+<label>AoE4 World ID<input required name="world" inputmode="numeric" pattern="[0-9]+" maxlength="19"></label>
+<label>Telegram username <small>Optional</small><input name="telegram" maxlength="80"></label>
+<button type="submit">Submit registration</button>
+</form>
+{{else}}<h2>Registration is closed</h2><p class="muted">New events will appear here when sign-ups open.</p><a href="/tournaments">Browse tournament history</a>{{end}}
+</section>{{end}}
+
+{{define "elo"}}
+<div class="split">
+<section class="panel"><h2>Estimate team rating</h2><form method="get" action="/team-elo" class="fields">
+  <label>Player 1 AoE4 World ID<input name="p1" inputmode="numeric" value="{{index .IDs 0}}" pattern="[0-9]+" maxlength="19"></label>
+  <label>Player 2 AoE4 World ID<input name="p2" inputmode="numeric" value="{{index .IDs 1}}" pattern="[0-9]+" maxlength="19"></label>
+  <label>Player 3 AoE4 World ID<input name="p3" inputmode="numeric" value="{{index .IDs 2}}" pattern="[0-9]+" maxlength="19"></label>
+  <button type="submit">Calculate team Elo</button>
+</form></section>
+<section class="panel"><h2>Find a player ID</h2>{{template "search" .}}
+{{if .Results}}<ul class="plain-list">{{range .Results}}<li><strong>{{.Name}}</strong><span>{{.ID}}</span></li>{{end}}</ul>{{end}}</section>
+</div>
+{{if .Members}}<section class="panel"><h2>Team average {{.Average}}</h2><p class="muted">Rating spread · {{.Spread}}</p><ul class="plain-list">{{range .Members}}<li><strong>{{.Name}}</strong><span>{{.Rating}}</span></li>{{end}}</ul></section>{{end}}
+{{end}}
+
+{{define "civshop"}}
+<header class="draft-hero">
+  <div><p class="eyebrow">Madok Coin draft</p><h1>Civ Shop</h1><p>Build a five-civilization lineup within your seed budget. Each additional copy costs twice as much as the one before it.</p></div>
+  <div class="coin-display">
+    {{if ne (coinFace false) (coinFace true)}}
+    <button type="button" class="coin-flip" data-coin-flip data-coin-front="{{coinFace false}}" data-coin-back="{{coinFace true}}" hidden aria-label="Flip Madok Coin" aria-pressed="false">
+      <img src="{{coinFace false}}" width="84" height="84" alt="" data-coin-face>
+      <span data-coin-side>Front</span>
+    </button>
+    <noscript><img src="{{coinFace false}}" width="84" height="84" alt="Madok Coin"></noscript>
+    {{else}}<img src="{{coinFace false}}" width="84" height="84" alt="">{{end}}
+  </div>
+</header>
+<form method="post" action="/civ-shop" class="draft-workbench" data-cart>
+  <a href="#draft-summary" class="draft-mobile-total" data-mobile-tally hidden><img src="{{coinFace false}}" width="22" height="22" alt=""><span data-mobile-balance>10 coins left</span><strong>Your lineup</strong></a>
+  <section class="draft-catalog" aria-label="Civilization catalog">
+    <div class="panel draft-filters">
+      <label>Seed budget<select name="seed" data-seed>{{range budgets}}
+        <option value="{{.Name}}" data-coins="{{.Coins}}"{{if eq $.DraftSeed .Name}} selected{{end}}>{{if .Coins}}{{.Name}} · {{.Coins}} coins{{else}}Custom practice budget{{end}}</option>{{end}}
+      </select></label>
+      <label data-custom-label hidden>Practice coins<input type="number" min="1" max="999" value="20" data-custom></label>
+      <label data-draft-filter hidden>Civilization <input type="search" data-civ-search placeholder="Search by name"></label>
+      <label data-draft-filter hidden>Tier<select data-civ-tier><option value="">All tiers</option><option>S</option><option>A</option><option>B</option><option>C</option><option>D</option></select></label>
+    </div>
+    <p class="muted" data-civ-empty hidden>No civilizations match those filters.</p>
+    <div class="civ-grid">{{range .Civs}}{{if .Cost}}
+      <article class="civ-tile" data-civ-card data-name="{{.Name}}" data-tier="{{.Tier}}">
+        <div class="civ-flag"><img src="{{.Flag}}" width="64" height="64" alt="" loading="lazy"><span class="tier-tag">Tier {{.Tier}}</span></div>
+        <strong class="civ-name">{{.Name}}</strong>
+        <div class="civ-row">
+          <span class="coin-price" aria-label="{{.Cost}} coins"><img src="{{coinFace false}}" width="20" height="20" alt="">{{.Cost}}</span>
+          <div class="quantity">
+            <button type="button" class="secondary stepper" data-copy="-1" aria-label="Remove one {{.Name}}" hidden>{{template "icon" "minus"}}</button>
+            <input type="number" min="0" max="10" name="civ[{{.Name}}]" value="{{index $.Draft .Name}}" inputmode="numeric" data-cost="{{.Cost}}" aria-label="Copies of {{.Name}}">
+            <button type="button" class="secondary stepper" data-copy="1" aria-label="Add one {{.Name}}" hidden>{{template "icon" "plus"}}</button>
+          </div>
+        </div>
+      </article>
+    {{end}}{{end}}</div>
+  </section>
+  <aside id="draft-summary" class="panel draft-summary" aria-label="Draft summary">
+    <h2>Your lineup</h2>
+    <p class="summary-balance"><img src="{{coinFace false}}" width="34" height="34" alt=""><strong data-remaining>10</strong><span>coins left</span></p>
+    <progress value="0" max="10" aria-label="Seed budget spent" data-budget-meter></progress>
+    <output class="cart-total" aria-live="polite" data-total>0 of 5 civilizations · 0 of 10 coins spent</output>
+    <p class="muted" data-lineup-empty>Choose a civilization to begin.</p>
+    <ul class="plain-list draft-picks" data-lineup hidden></ul>
+    <div class="actions draft-actions">
+      <button type="reset" class="secondary">Clear lineup</button>
+      <button type="button" class="secondary" data-copy-lineup hidden>Copy lineup</button>
+      {{if and .Account.ID .RegistrationOpen}}<button type="submit" data-save>Save lineup</button>{{end}}
+    </div>
+    <p class="draft-help" data-copy-status role="status"></p>
+    {{if not .RegistrationOpen}}<p class="draft-help">Lineup submissions are closed. You can still practice and copy your draft.</p>
+    {{else if not .Account.ID}}<a href="/login">Sign in to save an official lineup</a>{{end}}
+  </aside>
+</form>
+{{if eq (civilizationFlag "English") "/static/flags/english.webp"}}<p class="draft-help">Civilization flags from the <a href="https://github.com/aoe4world/overlay">AoE4 World overlay</a>.</p>{{end}}
+{{template "tables" .}}{{end}}

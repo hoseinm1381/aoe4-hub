@@ -1,0 +1,40 @@
+# AoE4 Hub
+
+Go web application for the AoE4 Persian community tournament site and its administration portal. Both hostnames use the same SQLite database and tournament rules. The server renders HTML and embeds its templates and static files in the executable.
+
+## Local development
+
+Install Go 1.27.4 or later, then run:
+
+```sh
+go test ./...
+go run . serve -db aoe4.sqlite
+```
+
+The public site is at `http://127.0.0.1:8784/` and the admin portal is at `http://127.0.0.1:8784/admin/`. The unqualified local admin path is available only when dedicated hostnames are absent. Run `go run . account -db aoe4.sqlite -user owner -must-change` with an initial password on stdin to create an admin. Use the admin player page to issue player logins.
+
+## Workbook import
+
+Download the entire Google workbook in Excel format. The importer runs in one transaction against a fresh database. It preserves IDs, archived season status, historic Elo, tournament data, and a workbook row archive. It omits old PINs from the archive. It returns the same report if you retry the identical export.
+
+```sh
+go run . import -db aoe4.sqlite -workbook /private/aoe4-export.xlsx
+```
+
+The report includes legacy rows whose players could not be linked, unusual series formats, and matches marked active under archived tournaments. The raw workbook copy is private and must remain outside version control and the web root. Treat late legacy writes as a new export and reconcile them before opening the new site for production writes.
+
+## Deployment
+
+[aoe4hub.service.example](ops/aoe4hub.service.example) runs the application as an isolated service account on loopback. The SQLite database lives under `/var/lib/aoe4hub`. Build the Linux binary with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath`. Create the `aoe4hub` service account, put the binary at `/opt/aoe4hub/bin/aoe4hub`, and set `AOE4_PUBLIC_HOST` and `AOE4_ADMIN_HOST` in the protected runtime environment. Terminate HTTPS at your reverse proxy and forward both hostnames to the loopback listener.
+
+`aoe4hub-backup.timer` runs a nightly online SQLite backup, checks integrity and foreign keys, and verifies a restore in memory. Backup files are root-only and retained for 14 days under `/var/backups/aoe4hub`.
+
+The Telegram endpoint accepts authenticated poll updates when `AOE4_TELEGRAM_WEBHOOK_SECRET` is configured. Set `AOE4_TELEGRAM_BOT_TOKEN` and `AOE4_TELEGRAM_CHAT_ID` in the same protected runtime environment to enable the admin poll action. Verify the bot separately before changing the live webhook or disabling Apps Script jobs. The `sync` command refreshes public ranked ratings from AoE4 World. Use `civ-sync -player <AoE4 World ID>` to refresh an individual player's civilization statistics.
+
+For a VPS that cannot reach Telegram directly, use the standalone [Apps Script relay](ops/telegram-relay/README.md). Setting its URL and signing secret selects that transport for admin-created prediction polls.
+
+## Artwork
+
+The public checkout uses [Lucide](https://github.com/lucide-icons/lucide/tree/a05d1700c9aad259b076faa696107d303823bec5) icons, with the [license](static/icons/LICENSE.txt) included. You can supply your own licensed coin artwork at `static/madok-coin.webp` and `static/madok-coin-back.webp`, and civilization flag WebP files named by lowercase, underscore-separated civilization name under `static/flags/`. Rebuild after adding artwork.
+
+The deployed community site displays the original Madok Coin from the legacy hub and civilization flags from the [AoE4 World overlay](https://github.com/aoe4world/overlay/tree/905c0119ed947154f5dccc65253de2556aba4900/src/assets/flags). Age of Empires IV © Microsoft Corporation. AoE4 Hub was created under Microsoft's [Game Content Usage Rules](https://www.xbox.com/en-US/developers/rules) using assets from Age of Empires IV. Microsoft does not endorse or sponsor AoE4 Hub.

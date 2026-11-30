@@ -1,0 +1,66 @@
+package main
+
+import (
+	"io/fs"
+	"strings"
+)
+
+type draftBudget struct {
+	Name  string
+	Coins int
+}
+
+var draftBudgets = []draftBudget{{"Seed A", 10}, {"Seed B", 15}, {"Seed C", 20}, {"Seed S", 6}, {"Custom", 0}}
+
+func draftBudgetFor(seed string) int {
+	for _, option := range draftBudgets {
+		if option.Name == seed {
+			return option.Coins
+		}
+	}
+	return 0
+}
+
+func civilizationFlag(name string) string {
+	name = strings.ToLower(strings.NewReplacer("'", "", "’", "", "-", " ").Replace(name))
+	slug := strings.Join(strings.Fields(name), "_")
+	if slug != "" && strings.IndexFunc(slug, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r == '_')
+	}) == -1 {
+		path := "static/flags/" + slug + ".webp"
+		if _, err := fs.Stat(assets, path); err == nil {
+			return "/" + path
+		}
+	}
+	return artworkURL("static/flags/unknown.webp", "/static/icons/shield.png")
+}
+
+func coinFace(back bool) string {
+	front := artworkURL("static/madok-coin.webp", "/static/icons/trophy.png")
+	if back {
+		return artworkURL("static/madok-coin-back.webp", front)
+	}
+	return front
+}
+
+func artworkURL(path, fallback string) string {
+	if _, err := fs.Stat(assets, path); err == nil {
+		return "/" + path
+	}
+	return fallback
+}
+
+func metricIcon(label string) string {
+	switch label {
+	case "Registered players", "Player records":
+		return "users"
+	case "Recorded matches", "Results to review":
+		return "swords"
+	case "Tournament archives":
+		return "archive"
+	case "Pending registrations":
+		return "clipboard-check"
+	default:
+		return "trophy"
+	}
+}

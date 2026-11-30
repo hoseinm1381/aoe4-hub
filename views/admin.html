@@ -1,0 +1,136 @@
+{{define "admin-home"}}
+{{template "cards" .}}
+<div class="split admin-start">
+  <section class="panel">
+    <h2>{{template "icon" "clipboard-check"}} Registration</h2>
+    {{if .RegistrationOpen}}<p class="muted">Open for {{.Event.Name}}</p>{{else}}<p class="muted">Sign-ups are closed.</p>{{end}}
+    <a class="secondary" href="{{.Prefix}}/registrations">Review registrations</a>
+  </section>
+  <section class="panel">
+    <h2>{{template "icon" "trophy"}} Tournament setup</h2>
+    <p class="muted">Choose players and preview fixtures before publishing.</p>
+    <a class="button" href="{{.Prefix}}/tournaments#create-tournament">Create a tournament</a>
+  </section>
+</div>
+{{template "tables" .}}
+{{end}}
+
+{{define "match-filters"}}
+<form method="get" class="panel match-filters">
+  <label>Match status<select name="filter">
+    <option value="">All matches</option>
+    <option value="review"{{if eq .MatchFilter "review"}} selected{{end}}>Needs review</option>
+    <option value="active"{{if eq .MatchFilter "active"}} selected{{end}}>Active tournament</option>
+    <option value="archive"{{if eq .MatchFilter "archive"}} selected{{end}}>Archived results</option>
+  </select></label>
+  <label>Player, stage or match ID<input type="search" name="q" value="{{.Query}}"></label>
+  <button type="submit" class="secondary">{{template "icon" "search"}} Filter matches</button>
+</form>
+{{end}}
+
+{{define "format-options"}}<option {{if eq . "BO1"}}selected{{end}}>BO1</option><option {{if eq . "BO3"}}selected{{end}}>BO3</option><option {{if eq . "BO5"}}selected{{end}}>BO5</option><option {{if eq . "BO7"}}selected{{end}}>BO7</option>{{end}}
+
+{{define "admin-tournaments"}}
+<section class="panel" id="create-tournament">
+<h2>Create a tournament</h2>
+<form method="post" action="{{.Prefix}}/tournaments" class="fields">
+<div class="inline-fields">
+<label>Tournament name<input name="name" value="{{.EventName}}" minlength="3" maxlength="100" required></label>
+<label>Type<select name="kind"><option value="league" {{if eq .EventKind "league"}}selected{{end}}>League</option><option value="knockout" {{if eq .EventKind "knockout"}}selected{{end}}>Knockout</option><option value="world cup" {{if eq .EventKind "world cup"}}selected{{end}}>World Cup</option></select></label>
+<label>Group format<select name="format">{{template "format-options" .GroupFormat}}</select></label>
+<label>Playoff format<select name="playoff">{{template "format-options" .PlayoffFormat}}</select></label>
+<label>Players per group<input type="number" name="group_size" value="{{.GroupSize}}" min="2" max="16" required></label>
+</div>
+<details {{if .Selected}}open{{end}}><summary>Choose players now</summary>
+<p class="muted">Leaving the list empty lets you use approved registrations when you start the event.</p>
+<div class="roster">
+{{range .Players}}<label><input type="checkbox" name="players" value="{{.ID}}" {{if index $.Selected .ID}}checked{{end}}><span>{{.Name}}</span><small>{{.Elo}}</small></label>{{else}}<p class="muted">No eligible players yet.</p>{{end}}
+</div></details>
+<div class="actions"><button class="secondary" name="action" value="preview">Preview fixtures</button><button name="action" value="create">Create draft</button></div>
+</form>
+{{if .Preview}}<h3>{{.PreviewLimit}} fixtures</h3><ul class="plain-list">{{range .Preview}}<li><span>{{.Stage}} · Round {{.Round}} · {{.Format}}</span><strong>{{if .First.Name}}{{.First.Name}}{{else}}TBD{{end}} vs {{if .Second.Name}}{{.Second.Name}}{{else if .Bye}}Bye{{else}}TBD{{end}}</strong></li>{{end}}</ul>{{end}}
+</section>
+<section class="section"><h2>Tournaments</h2><div class="event-grid">
+{{range .Events}}<article class="panel event-admin"><div class="meta"><span class="status">{{label .Status}}</span><span>{{label .Kind}}</span></div><h3>{{.Name}}</h3><p class="muted">{{.Matches}} fixtures{{if .Winner}} · {{.Winner}}{{end}}</p>
+{{if or (eq .Status "draft") (eq .Status "registration") (eq .Status "active")}}
+<form method="post" action="{{$.Prefix}}/tournament/{{.ID}}" class="actions">
+{{if eq .Status "active"}}
+{{if eq .Kind "world cup"}}<button name="action" value="playoffs" class="secondary compact">Generate playoffs</button>{{end}}
+<button name="action" value="archive" class="secondary compact" data-confirm="Archive this tournament? Its results will become read-only.">Archive event</button>
+{{else}}
+<button name="action" value="open_registration" class="secondary compact">Open registration</button>
+{{if eq .Status "registration"}}<button name="action" value="close_registration" class="secondary compact">Close registration</button>{{end}}
+<button name="action" value="activate" class="compact" data-confirm="Start this tournament and publish its fixtures?">Start event</button>
+{{end}}
+</form>{{end}}
+{{if or (eq .Status "active") (eq .Status "archived")}}<a href="{{joinURL $.PublicURL (printf "/tournament/%s" .ID)}}">Public view</a>{{end}}
+</article>{{else}}<p class="muted">No tournaments yet.</p>{{end}}
+</div></section>
+{{end}}
+
+{{define "admin-registrations"}}
+<div class="event-grid">
+{{range .Registration}}<article class="panel event-admin"><div class="meta"><span class="status">{{label .Decision}}</span><span>{{.Created}}</span></div><h2>{{.Name}}</h2>
+<p>{{.Event}}</p><p class="muted">AoE4 World ID {{.World}}{{if .Telegram}} · {{.Telegram}}{{end}}</p>
+{{if eq .Decision "pending"}}<form method="post" action="{{$.Prefix}}/registration/{{.ID}}" class="actions">
+<button name="action" value="approved">Approve</button><button name="action" value="rejected" class="secondary" data-confirm="Reject this registration?">Reject</button>
+</form>{{end}}</article>{{else}}<div class="panel empty">No registrations yet.</div>{{end}}
+</div>{{end}}
+
+{{define "admin-players"}}{{template "search" .}}
+{{range .Tables}}
+<div class="event-grid">
+{{range .Rows}}<article class="panel event-admin">
+<h2>{{index . 1}}</h2><p class="muted">AoE4 World ID {{index . 2}}{{if index . 3}} · {{index . 3}}{{end}}</p>
+<form method="post" action="{{$.Prefix}}/player/{{index . 0}}" class="fields">
+<div class="inline-fields">
+<label>Tournament Elo<input name="elo" type="number" min="0" max="10000" value="{{index . 4}}" required></label>
+<label>Status<select name="status">{{if and (ne (index . 5) "Active") (ne (index . 5) "Inactive") (ne (index . 5) "Banned")}}<option selected disabled>{{index . 5}}</option>{{end}}
+<option {{if eq (index . 5) "Active"}}selected{{end}}>Active</option><option {{if eq (index . 5) "Inactive"}}selected{{end}}>Inactive</option><option {{if eq (index . 5) "Banned"}}selected{{end}}>Banned</option>
+</select></label></div><button class="secondary compact" name="action" value="update">Save profile</button>
+</form>
+<details><summary>Player sign-in</summary>
+<form method="post" autocomplete="off" action="{{$.Prefix}}/player/{{index . 0}}" class="fields">
+<label>Username<input name="username" value="{{index . 6}}" maxlength="100" placeholder="Player ID by default"></label>
+<button name="action" value="access" class="secondary compact" data-confirm="Issue a temporary sign-in password? Existing sessions for this login will end.">Issue temporary password</button>
+</form>
+</details>
+</article>{{else}}<p class="muted">No players match this search.</p>{{end}}
+</div>{{end}}{{end}}
+
+{{define "player-access"}}<section class="panel form-panel">
+{{if .Password}}<p>Share this temporary sign-in privately with the player. They’ll choose a new password on first use.</p>
+<dl><dt>Username</dt><dd><code>{{.LoginName}}</code></dd><dt>Temporary password</dt><dd><code>{{.Password}}</code></dd></dl>{{end}}
+<a href="{{.Prefix}}/players">Back to players</a>
+</section>{{end}}
+
+{{define "admin-settings"}}
+<section class="panel integration-status">
+  <div><h2>{{template "icon" "git-pull-request"}} Telegram predictions</h2>
+  <p class="muted">Polls are published from the match manager when the Telegram connection is configured.</p></div>
+  <span class="status">{{.TelegramStatus}}</span>
+</section>
+<div class="split">
+<section class="panel">
+<h2>Civilization catalog</h2>
+<form method="post" action="{{.Prefix}}/settings" class="fields">
+<label>Name<input name="name" list="civ-catalog" maxlength="80" required></label>
+<datalist id="civ-catalog">{{range .Civs}}<option value="{{.Name}}">{{.Tier}} · {{.Cost}} coins</option>{{end}}</datalist>
+<div class="inline-fields"><label>Tier<input name="tier" maxlength="30"></label><label>Base coin cost<input name="cost" type="number" min="0" max="20" value="0" required></label></div>
+<label class="checkbox"><input name="enabled" value="1" type="checkbox" checked> Enabled</label>
+<button name="action" value="civ">Save civilization</button>
+</form>
+</section>
+<section class="panel">
+<h2>Map catalog</h2>
+<form method="post" action="{{.Prefix}}/settings" class="fields">
+<label>Map ID<input name="id" maxlength="40" required></label>
+<label>Name<input name="name" maxlength="80" required></label>
+<div class="inline-fields"><label>Category<select name="category"><option>Land</option><option>Water</option><option>Hybrid</option></select></label>
+<label>Status<select name="status"><option value="active">Active</option><option value="inactive">Inactive</option></select></label></div>
+<button name="action" value="map">Save map</button>
+</form>
+</section>
+</div>
+{{template "tables" .}}
+{{end}}

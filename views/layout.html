@@ -1,0 +1,135 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{{.Title}} · AoE4 Hub</title>
+<link rel="stylesheet" href="/static/site.css?v=workbench">
+<script src="/static/site.js?v=workbench" defer></script>
+</head>
+<body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}">
+<a class="skip" href="#content">Skip to content</a>
+<header class="header">
+  <div class="header-inner">
+    <a class="brand" href="{{if .Admin}}{{.Prefix}}/{{else}}/{{end}}"><span class="brand-mark" aria-hidden="true">IV</span><span>AoE4 Hub{{if .Admin}}<small>Administration</small>{{end}}</span></a>
+    {{if not .Admin}}<nav aria-label="Main navigation" class="nav desktop-nav">{{template "navigation-links" .Nav}}</nav>{{end}}
+    <div class="account-nav">
+      {{if .Account.ID}}<form method="post" action="{{.Prefix}}/logout"><button class="secondary compact" type="submit">Sign out</button></form>
+      {{else if not .Admin}}<a class="secondary compact player-nav" href="/player">{{template "icon" "user-round"}}<span>Player dashboard</span></a>{{end}}
+      {{if and .Admin (not .Account.ID)}}<a class="secondary compact" href="{{.PublicURL}}">Public hub</a>{{end}}
+      {{if or (not .Admin) (and .Account.ID (not .Account.MustChange))}}
+      <details class="mobile-menu">
+        <summary class="secondary compact" aria-label="Open navigation">{{template "icon" "menu"}} {{if .Section}}{{.Section}}{{else}}Menu{{end}}</summary>
+        <nav aria-label="{{if .Admin}}Administration{{else}}Main navigation{{end}}" class="nav mobile-nav">
+          {{template "navigation-links" .Nav}}
+          {{if not .Admin}}<a href="/player">{{template "icon" "user-round"}}Player dashboard</a>{{end}}
+        </nav>
+      </details>
+      {{end}}
+    </div>
+  </div>
+</header>
+<div class="app-shell">
+{{if and .Admin .Account.ID (not .Account.MustChange)}}
+  <aside class="admin-rail"><nav aria-label="Administration" class="nav">{{template "navigation-links" .Nav}}</nav><a class="rail-public" href="{{.PublicURL}}">{{template "icon" "gamepad-2"}} Public hub</a></aside>
+{{end}}
+<main id="content" class="content">
+  {{if .Message}}<p class="notice" role="status">{{.Message}}</p>{{end}}
+  {{if .Problem}}<p class="notice problem" role="alert">{{.Problem}}</p>{{end}}
+  {{if eq .View "home"}}{{template "home" .}}
+  {{else}}
+    {{if ne .View "civshop"}}<div class="page-head"><h1>{{.Title}}</h1>{{if and .Account.ID (or (eq .View "player") (eq .View "admin-home"))}}<a href="{{.Prefix}}/password">Change password</a>{{end}}</div>{{end}}
+    {{if eq .View "tournaments"}}{{template "tournaments" .}}
+    {{else if eq .View "tournament"}}{{template "tournament" .}}
+    {{else if eq .View "tables"}}{{if eq .Title "Player leaderboard"}}{{template "search" .}}{{end}}{{template "tables" .}}
+    {{else if eq .View "register"}}{{template "register" .}}
+    {{else if eq .View "elo"}}{{template "elo" .}}
+    {{else if eq .View "civshop"}}{{template "civshop" .}}
+    {{else if or (eq .View "player") (eq .View "admin-matches")}}{{if .Admin}}{{template "match-filters" .}}{{end}}{{template "editable-matches" .}}
+    {{else if eq .View "login"}}{{template "login" .}}
+    {{else if eq .View "password"}}{{template "password" .}}
+    {{else if eq .View "admin-home"}}{{template "admin-home" .}}
+    {{else if eq .View "admin-tournaments"}}{{template "admin-tournaments" .}}
+    {{else if eq .View "admin-registrations"}}{{template "admin-registrations" .}}
+    {{else if eq .View "admin-players"}}{{template "admin-players" .}}
+    {{else if eq .View "player-access"}}{{template "player-access" .}}
+    {{else if eq .View "admin-settings"}}{{template "admin-settings" .}}
+    {{end}}
+  {{end}}
+</main>
+</div>
+<footer class="footer"><div><span>AoE4 Hub</span>{{if .Admin}}<a href="{{.PublicURL}}">Public hub</a>{{else}}
+<a href="https://discord.gg/5hRSHesJ">Discord</a><a href="https://t.me/persianaoe4">Telegram</a><a href="https://aoe4world.com/">AoE4 World</a>
+<p class="asset-credit">Age of Empires IV © Microsoft Corporation. AoE4 Hub was created under Microsoft’s <a href="https://www.xbox.com/en-US/developers/rules">Game Content Usage Rules</a> using assets from Age of Empires IV. Microsoft does not endorse or sponsor AoE4 Hub.</p>{{end}}</div></footer>
+</body>
+</html>{{end}}
+
+{{define "icon"}}<span class="icon icon-{{.}}" aria-hidden="true"></span>{{end}}
+{{define "navigation-links"}}{{range .}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "icon" .Icon}}<span>{{.Label}}</span></a>{{end}}{{end}}
+{{define "search"}}<form method="get" class="search"><label>Search <input type="search" name="q" value="{{.Query}}"></label><button class="secondary" type="submit">{{template "icon" "search"}} Search</button></form>{{end}}
+
+{{define "cards"}}<div class="metrics">
+{{range .Cards}}<a href="{{.Href}}" class="metric"><div>{{template "icon" (metricIcon .Label)}}<span>{{.Label}}</span></div><strong>{{.Value}}</strong></a>{{end}}
+</div>{{end}}
+
+{{define "tables"}}{{range .Tables}}<section class="panel">
+<h2>{{.Title}}</h2>
+{{if .Rows}}<div class="table-wrap" tabindex="0" role="region" aria-label="{{.Title}}"><table>
+<thead><tr>{{range .Columns}}<th scope="col">{{.}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody>
+</table></div>{{else}}<p class="muted">No records to show.</p>{{end}}</section>{{end}}{{end}}
+
+{{define "login"}}<section class="panel form-panel">
+<form method="post" action="{{.Prefix}}/login" class="fields">
+  <label>Username<input name="user" autocomplete="username" required maxlength="100"></label>
+  <label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
+  <button type="submit">Sign in</button>
+  {{if not .Admin}}<p class="muted">Contact a tournament administrator if you need player access.</p>{{end}}
+</form>
+</section>{{end}}
+
+{{define "password"}}<section class="panel form-panel">
+{{if .Account.MustChange}}<p>Set a new password to finish activating your account.</p>{{end}}
+<form method="post" action="{{.Prefix}}/password" class="fields">
+  <label>Current password<input type="password" name="old_password" autocomplete="current-password" required maxlength="256"></label>
+  <label>New password<input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+  <label>Confirm new password<input type="password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+  <button type="submit">Save password</button>
+</form>
+</section>{{end}}
+
+{{define "editable-matches"}}
+{{if not .Matches}}<section class="panel"><p class="muted">No matches to show.</p></section>{{end}}
+<div class="match-list">
+{{range .Matches}}
+<article class="panel match-panel">
+  <header><div><small>{{.Stage}} · {{.Format}}</small><h2>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}} <span class="vs">vs</span> {{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</h2></div><span class="status">{{.DisplayStatus}}</span></header>
+  {{if .Scores}}<p class="score">Score <strong>{{.Scores}}</strong>{{if .Winner}} · {{.Winner}}{{end}}</p>{{else if .Winner}}<p>{{.Winner}}</p>{{end}}
+  {{if .Proposed}}<p>Proposed result <strong>{{.Proposed}}</strong></p>{{end}}
+  {{if .CanReview}}
+  <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="actions">
+    <button name="action" value="confirm">Confirm result</button>{{if not $.Admin}}<button class="secondary" name="action" value="dispute">Dispute</button>{{end}}
+  </form>{{end}}
+  {{if .CanReport}}
+  <details><summary>{{if $.Admin}}Enter and settle result{{else}}Report result{{end}}</summary>
+    <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="fields inline-fields">
+      <label>{{.Player1}} wins<input type="number" min="0" max="4" name="score1" required></label>
+      <label>{{.Player2}} wins<input type="number" min="0" max="4" name="score2" required></label>
+      <label>{{.Player1}} civilization<select name="civ1"><option value="">Choose civilization</option>{{range $.Civs}}<option>{{.Name}}</option>{{end}}</select></label>
+      <label>{{.Player2}} civilization<select name="civ2"><option value="">Choose civilization</option>{{range $.Civs}}<option>{{.Name}}</option>{{end}}</select></label>
+      <label>Map<select name="map"><option value="">Choose map</option>{{range $.Maps}}<option>{{.}}</option>{{end}}</select></label>
+      <button name="action" value="report">{{if $.Admin}}Settle result{{else}}Submit for confirmation{{end}}</button>
+    </form>
+  </details>{{end}}
+  {{if and $.Admin $.BotReady .CanReport}}<form action="{{matchURL true $.Prefix .ID}}/poll" method="post" class="actions">
+    <button class="secondary compact" type="submit" data-confirm="Publish this prediction poll in the configured Telegram chat?">{{template "icon" "send"}} Publish Telegram poll</button>
+  </form>{{end}}
+  {{if .CanReset}}<form action="{{$.Prefix}}/match/{{.ID}}" method="post" class="actions">
+    <button class="secondary compact" name="action" value="reset" data-confirm="Reopen this result?">Reopen</button>
+    <button class="secondary compact" name="action" value="unplayed" data-confirm="Mark this match unplayed?">Mark unplayed</button>
+  </form>{{end}}
+</article>
+{{end}}
+</div>
+{{end}}

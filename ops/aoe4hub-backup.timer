@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly AoE4 SQLite snapshot
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Tehran
+Persistent=true
+Unit=aoe4hub-backup.service
+
+[Install]
+WantedBy=timers.target

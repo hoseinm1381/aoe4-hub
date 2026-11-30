@@ -1,0 +1,557 @@
+package main
+
+import (
+	"bytes"
+	"database/sql"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+type app struct {
+	db                    *sql.DB
+	templates             *template.Template
+	publicHost, adminHost string
+}
+
+type card struct{ Label, Value, Href string }
+type navLink struct {
+	Label, Href, Icon string
+	Current           bool
+}
+type table struct {
+	Title   string
+	Columns []string
+	Rows    [][]string
+}
+type event struct {
+	ID, Name, Kind, Status, Starts, Ends, Winner, RunnerUp, Notes string
+	Matches                                                       int
+}
+type shownMatch struct {
+	matchState
+	DisplayStatus                  string
+	CanReport, CanReview, CanReset bool
+	Scores, Proposed               string
+}
+type stageView struct {
+	Name string
+	Rows []shownMatch
+}
+
+type page struct {
+	TelegramStatus                                                    string
+	Title, View, Prefix, PublicURL, AdminURL, Message, Problem, Query string
+	Admin, RegistrationOpen, BotReady                                 bool
+	Account                                                           account
+	Cards                                                             []card
+	Events                                                            []event
+	Event                                                             event
+	Matches                                                           []shownMatch
+	Stages                                                            []stageView
+	Standings                                                         []standing
+	Tables                                                            []table
+	Players                                                           []entry
+	Registration                                                      []registrationRow
+	Civs                                                              []civOption
+	Maps                                                              []string
+	Members                                                           []teamMember
+	Results                                                           []worldProfile
+	Average, Spread                                                   int
+	IDs                                                               [3]string
+	EventName, EventKind, GroupFormat, PlayoffFormat, GroupSize       string
+	Selected                                                          map[int64]bool
+	Preview                                                           []plannedMatch
+	PreviewLimit                                                      int
+	Password, LoginName                                               string
+	Nav                                                               []navLink
+	Section, MatchFilter, DraftSeed                                   string
+	Draft                                                             map[string]int
+}
+
+func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
+	t, err := template.New("views").Funcs(template.FuncMap{
+		"label": statusLabel, "picks": formatPicks,
+		"metricIcon": metricIcon, "budgets": func() []draftBudget { return draftBudgets },
+		"civilizationFlag": civilizationFlag, "coinFace": coinFace,
+		"joinURL": func(base, suffix string) string { return strings.TrimRight(base, "/") + suffix },
+		"matchURL": func(admin bool, prefix, id string) string {
+			if !admin {
+				prefix = "/player"
+			}
+			return prefix + "/match/" + url.PathEscape(id)
+		},
+		"percent": func(value float64) string { return fmt.Sprintf("%.1f%%", value) },
+	}).ParseFS(assets, "views/*.html")
+	if err != nil {
+		return nil, err
+	}
+	return &app{db: db, templates: t, publicHost: publicHost, adminHost: adminHost}, nil
+}
+
+func (a *app) base(r *http.Request, title, view string, admin bool) page {
+	p := page{Title: title, View: view, Admin: admin, Account: a.account(r, admin), PublicURL: "/", AdminURL: "/admin",
+		Message: r.URL.Query().Get("message")}
+	if admin && a.adminHost == "" {
+		p.Prefix = "/admin"
+	}
+	if a.publicHost != "" {
+		p.PublicURL = "https://" + a.publicHost
+	}
+	if a.adminHost != "" {
+		p.AdminURL = "https://" + a.adminHost
+	}
+	p.Nav = navigation(r.URL.Path, p.Prefix, admin)
+	for _, link := range p.Nav {
+		if link.Current {
+			p.Section = link.Label
+			break
+		}
+	}
+	return p
+}
+
+func navigation(path, prefix string, admin bool) []navLink {
+	items := []navLink{
+		{Label: "Tournaments", Href: "/tournaments", Icon: "trophy"},
+		{Label: "Leaderboard", Href: "/leaderboard", Icon: "chart-no-axes-column"},
+		{Label: "Civ Shop", Href: "/civ-shop", Icon: "shield"},
+		{Label: "Predictions", Href: "/predictions", Icon: "list-checks"},
+		{Label: "Stats", Href: "/stats", Icon: "chart-no-axes-column"},
+		{Label: "Team Elo", Href: "/team-elo", Icon: "users"},
+	}
+	if admin {
+		items = []navLink{
+			{Label: "Overview", Href: "/", Icon: "gamepad-2"}, {Label: "Matches", Href: "/matches", Icon: "swords"},
+			{Label: "Tournaments", Href: "/tournaments", Icon: "trophy"}, {Label: "Registrations", Href: "/registrations", Icon: "clipboard-check"},
+			{Label: "Players", Href: "/players", Icon: "users"}, {Label: "Catalogs", Href: "/settings", Icon: "settings"},
+			{Label: "Audit log", Href: "/audit", Icon: "book-open"},
+		}
+	}
+	for i := range items {
+		item := &items[i]
+		item.Current = path == item.Href || (!admin && item.Href == "/tournaments" && (strings.HasPrefix(path, "/tournament/") || path == "/register"))
+		item.Href = prefix + item.Href
+	}
+	return items
+}
+
+func (a *app) render(w http.ResponseWriter, p page, status int) {
+	var out bytes.Buffer
+	if err := a.templates.ExecuteTemplate(&out, "layout", p); err != nil {
+		log.Printf("render %s: %v", p.View, err)
+		http.Error(w, "The page could not be rendered", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if p.Admin || p.Account.ID > 0 || p.View == "login" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(out.Bytes())
+}
+
+func (a *app) fail(w http.ResponseWriter, r *http.Request, admin bool, err error) {
+	log.Printf("request %s: %v", r.URL.Path, err)
+	p := a.base(r, "Something went wrong", "error", admin)
+	p.Problem = "The request could not be completed. Please try again."
+	a.render(w, p, http.StatusInternalServerError)
+}
+
+func (a *app) routes() http.Handler {
+	static, _ := fs.Sub(assets, "static")
+	public := http.NewServeMux()
+	admin := http.NewServeMux()
+	for _, mux := range []*http.ServeMux{public, admin} {
+		mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+		mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+			if err := a.db.PingContext(r.Context()); err != nil {
+				http.Error(w, "Unavailable", 503)
+				return
+			}
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte("ok\n"))
+		})
+	}
+	public.HandleFunc("GET /{$}", a.home)
+	public.HandleFunc("GET /tournaments", a.tournaments)
+	public.HandleFunc("GET /tournament/{id}", a.tournament)
+	public.HandleFunc("GET /leaderboard", a.leaderboard)
+	public.HandleFunc("GET /predictions", a.predictions)
+	public.HandleFunc("GET /stats", a.stats)
+	public.HandleFunc("GET /register", a.registerPage)
+	public.HandleFunc("POST /register", a.register)
+	public.HandleFunc("GET /team-elo", a.teamElo)
+	public.HandleFunc("GET /civ-shop", a.civShop)
+	public.HandleFunc("POST /civ-shop", a.saveCivShop)
+	public.HandleFunc("GET /player", a.playerPage)
+	public.HandleFunc("POST /player/match/{id}", a.playerMatch)
+	public.HandleFunc("POST /telegram", a.telegram)
+	admin.HandleFunc("GET /{$}", a.requireAdmin(a.adminHome))
+	admin.HandleFunc("GET /matches", a.requireAdmin(a.adminMatches))
+	admin.HandleFunc("POST /match/{id}", a.requireAdmin(a.adminMatch))
+	admin.HandleFunc("POST /match/{id}/poll", a.requireAdmin(a.adminTelegramPoll))
+	admin.HandleFunc("GET /tournaments", a.requireAdmin(a.adminTournaments))
+	admin.HandleFunc("POST /tournaments", a.requireAdmin(a.createTournament))
+	admin.HandleFunc("POST /tournament/{id}", a.requireAdmin(a.tournamentAction))
+	admin.HandleFunc("GET /registrations", a.requireAdmin(a.adminRegistrations))
+	admin.HandleFunc("POST /registration/{id}", a.requireAdmin(a.registrationAction))
+	admin.HandleFunc("GET /players", a.requireAdmin(a.adminPlayers))
+	admin.HandleFunc("POST /player/{id}", a.requireAdmin(a.playerAction))
+	admin.HandleFunc("GET /settings", a.requireAdmin(a.adminSettings))
+	admin.HandleFunc("POST /settings", a.requireAdmin(a.updateSettings))
+	admin.HandleFunc("GET /audit", a.requireAdmin(a.adminAudit))
+
+	for _, surface := range []struct {
+		mux   *http.ServeMux
+		admin bool
+	}{{public, false}, {admin, true}} {
+		isAdmin := surface.admin
+		surface.mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) { a.loginPage(w, r, isAdmin, "") })
+		surface.mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) { a.login(w, r, isAdmin) })
+		surface.mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) { a.logout(w, r, isAdmin) })
+		surface.mux.HandleFunc("GET /password", func(w http.ResponseWriter, r *http.Request) { a.password(w, r, isAdmin) })
+		surface.mux.HandleFunc("POST /password", func(w http.ResponseWriter, r *http.Request) { a.password(w, r, isAdmin) })
+	}
+	protection := http.NewCrossOriginProtection()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		if r.Method == http.MethodPost && r.URL.Path != "/telegram" {
+			if err := protection.Check(r); err != nil {
+				http.Error(w, "Cross-origin submission blocked", 403)
+				return
+			}
+			if origin := r.Header.Get("Origin"); origin != "" {
+				u, err := url.Parse(origin)
+				if err != nil || !strings.EqualFold(u.Host, r.Host) {
+					http.Error(w, "Cross-origin submission blocked", 403)
+					return
+				}
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
+		}
+		if a.adminHost == "" && (r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, "/admin/")) {
+			if r.URL.Path == "/admin" {
+				http.Redirect(w, r, "/admin/", http.StatusSeeOther)
+				return
+			}
+			http.StripPrefix("/admin", admin).ServeHTTP(w, r)
+			return
+		}
+		host := r.Host
+		if plain, _, err := net.SplitHostPort(host); err == nil {
+			host = plain
+		}
+		if a.adminHost != "" && strings.EqualFold(host, a.adminHost) {
+			admin.ServeHTTP(w, r)
+			return
+		}
+		if a.publicHost != "" && !strings.EqualFold(host, a.publicHost) && r.URL.Path != "/healthz" {
+			http.NotFound(w, r)
+			return
+		}
+		public.ServeHTTP(w, r)
+	})
+	return handler
+}
+
+func (a *app) adminPrefix() string {
+	if a.adminHost == "" {
+		return "/admin"
+	}
+	return ""
+}
+
+func (a *app) requireAdmin(next func(http.ResponseWriter, *http.Request, account)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := a.account(r, true)
+		if p.ID == 0 {
+			http.Redirect(w, r, a.adminPrefix()+"/login", 303)
+			return
+		}
+		if p.MustChange {
+			http.Redirect(w, r, a.adminPrefix()+"/password", 303)
+			return
+		}
+		next(w, r, p)
+	}
+}
+
+func (a *app) loginPage(w http.ResponseWriter, r *http.Request, admin bool, problem string) {
+	p := a.base(r, "Sign in", "login", admin)
+	p.Problem = problem
+	status := http.StatusOK
+	if problem != "" {
+		status = http.StatusUnauthorized
+	}
+	a.render(w, p, status)
+}
+
+func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", 400)
+		return
+	}
+	user, password := strings.TrimSpace(r.Form.Get("user")), r.Form.Get("password")
+	role, landing, prefix := "player", "/player", ""
+	if admin {
+		role, prefix = "admin", a.adminPrefix()
+		landing = prefix + "/"
+	}
+	const failure = "The username or password could not be verified."
+	loginAddress := r.RemoteAddr
+	if a.adminHost != "" {
+		// Only Caddy can reach the production backend and it overwrites this header.
+		if ip := net.ParseIP(r.Header.Get("X-Aoe4-Client-IP")); ip != nil {
+			loginAddress = ip.String()
+		}
+	}
+	if address, _, err := net.SplitHostPort(loginAddress); err == nil {
+		loginAddress = address
+	}
+	if !a.loginAllowed("address:" + loginAddress) {
+		http.Error(w, "Too many sign-in attempts. Try again in ten minutes.", 429)
+		return
+	}
+	if len(user) > 100 || len(password) > 256 || user == "" {
+		a.loginPage(w, r, admin, failure)
+		return
+	}
+	if !a.loginAllowed(role + ":" + strings.ToLower(user)) {
+		http.Error(w, "Too many sign-in attempts. Try again in ten minutes.", 429)
+		return
+	}
+	var id int64
+	var hash string
+	var force bool
+	err := a.db.QueryRow(`SELECT a.id,a.password_hash,a.must_change FROM accounts a LEFT JOIN players p ON a.player_id=p.id
+		WHERE a.username=? AND a.role=? AND (p.id IS NULL OR lower(p.status) NOT IN ('inactive','banned'))`, user, role).Scan(&id, &hash, &force)
+	if !validPassword(hash, password) || err != nil {
+		a.loginPage(w, r, admin, failure)
+		return
+	}
+	_, _ = a.db.Exec("DELETE FROM login_limits WHERE lookup IN (?,?)", "address:"+loginAddress, role+":"+strings.ToLower(user))
+	if err := a.session(w, id, admin); err != nil {
+		a.fail(w, r, admin, err)
+		return
+	}
+	if force {
+		landing = prefix + "/password"
+	}
+	http.Redirect(w, r, landing, 303)
+}
+
+func (a *app) logout(w http.ResponseWriter, r *http.Request, admin bool) {
+	if c, err := r.Cookie(cookieName(admin)); err == nil {
+		_, _ = a.db.Exec("DELETE FROM sessions WHERE token_hash=?", tokenHash(c.Value))
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName(admin), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: a.adminHost != ""})
+	path := "/"
+	if admin {
+		path = a.adminPrefix() + "/login"
+	}
+	http.Redirect(w, r, path, 303)
+}
+
+func (a *app) password(w http.ResponseWriter, r *http.Request, admin bool) {
+	p := a.base(r, "Change password", "password", admin)
+	if p.Account.ID == 0 {
+		http.Redirect(w, r, p.Prefix+"/login", 303)
+		return
+	}
+	if r.Method == http.MethodGet {
+		a.render(w, p, 200)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", 400)
+		return
+	}
+	secret := r.Form.Get("new_password")
+	var hash string
+	if err := a.db.QueryRow("SELECT password_hash FROM accounts WHERE id=?", p.Account.ID).Scan(&hash); err != nil {
+		a.fail(w, r, admin, err)
+		return
+	}
+	if len(secret) < 12 || len(secret) > 256 || secret != r.Form.Get("confirm_password") || !validPassword(hash, r.Form.Get("old_password")) {
+		p.Problem = "Enter your current password and two matching new passwords with at least 12 characters."
+		a.render(w, p, 400)
+		return
+	}
+	tx, err := a.db.Begin()
+	if err != nil {
+		a.fail(w, r, admin, err)
+		return
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("UPDATE accounts SET password_hash=?,must_change=0 WHERE id=?", saltedPassword(secret, newToken(18)), p.Account.ID); err == nil {
+		_, err = tx.Exec("DELETE FROM sessions WHERE account_id=?", p.Account.ID)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err == nil {
+		err = a.session(w, p.Account.ID, admin)
+	}
+	if err != nil {
+		a.fail(w, r, admin, err)
+		return
+	}
+	back := "/player"
+	if admin {
+		back = p.Prefix + "/"
+	}
+	redirect(w, r, back, "Password updated")
+}
+
+func redirect(w http.ResponseWriter, r *http.Request, path, msg string) {
+	if msg != "" {
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
+		path += sep + "message=" + url.QueryEscape(msg)
+	}
+	http.Redirect(w, r, path, http.StatusSeeOther)
+}
+
+func statusLabel(s string) string {
+	switch s {
+	case "waiting_confirmation":
+		return "Awaiting confirmation"
+	case "in_progress":
+		return "In progress"
+	case "":
+		return "—"
+	}
+	if len(s) > 0 && s[0] >= 'a' && s[0] <= 'z' {
+		return strings.ToUpper(s[:1]) + s[1:]
+	}
+	return s
+}
+
+func countText(n int) string { return strconv.Itoa(n) }
+
+func (a *app) getEvents(all bool) ([]event, error) {
+	q := `SELECT t.id,t.name,t.kind,t.status,t.starts,t.ends,t.winner,t.runner_up,t.notes,(SELECT count(*) FROM matches WHERE tournament_id=t.id) FROM tournaments t`
+	if !all {
+		q += " WHERE t.status IN ('active','archived','completed')"
+	}
+	q += " ORDER BY t.status='active' DESC,t.starts DESC,t.name"
+	rows, err := a.db.Query(q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var events []event
+	for rows.Next() {
+		var e event
+		if err := rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Status, &e.Starts, &e.Ends, &e.Winner, &e.RunnerUp, &e.Notes, &e.Matches); err != nil {
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	return events, rows.Err()
+}
+
+func queryMatches(db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, where string, args ...any) ([]matchState, error) {
+	rows, err := db.Query(matchQuery+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var matches []matchState
+	for rows.Next() {
+		var m matchState
+		if err := m.scan(rows); err != nil {
+			return nil, err
+		}
+		matches = append(matches, m)
+	}
+	return matches, rows.Err()
+}
+
+func rowsTable(db *sql.DB, title string, columns []string, query string, args ...any) (table, error) {
+	table := table{Title: title, Columns: columns}
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return table, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		items := make([]string, len(columns))
+		dest := make([]any, len(columns))
+		for i := range items {
+			dest[i] = &items[i]
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return table, err
+		}
+		table.Rows = append(table.Rows, items)
+	}
+	return table, rows.Err()
+}
+
+func (a *app) appendTable(p *page, title string, columns []string, query string, args ...any) error {
+	t, err := rowsTable(a.db, title, columns, query, args...)
+	if err == nil {
+		p.Tables = append(p.Tables, t)
+	}
+	return err
+}
+
+func (a *app) catalogs(p *page) error {
+	rows, err := a.db.Query("SELECT name,tier,cost FROM civs WHERE enabled=1 ORDER BY CASE WHEN cost=0 THEN 1 ELSE 0 END,cost DESC,name")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var option civOption
+		if err := rows.Scan(&option.Name, &option.Tier, &option.Cost); err != nil {
+			rows.Close()
+			return err
+		}
+		option.Flag = civilizationFlag(option.Name)
+		p.Civs = append(p.Civs, option)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	rows, err = a.db.Query("SELECT DISTINCT name FROM maps ORDER BY name")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		p.Maps = append(p.Maps, name)
+	}
+	return rows.Err()
+}
+
+func businessError(err error) string {
+	if errors.Is(err, sql.ErrNoRows) {
+		return "That item could not be found."
+	}
+	if strings.Contains(err.Error(), "constraint failed") {
+		return "The change conflicts with an existing record."
+	}
+	return err.Error()
+}

@@ -1,0 +1,171 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql views/*.html static/*
+var assets embed.FS
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(args []string) error {
+	action := "serve"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action, args = args[0], args[1:]
+	}
+	flags := flag.NewFlagSet(action, flag.ContinueOnError)
+	dbPath := flags.String("db", env("AOE4_DB", "aoe4.sqlite"), "SQLite database")
+	listen := flags.String("listen", env("AOE4_LISTEN", "127.0.0.1:8784"), "HTTP listen address")
+	webHost := flags.String("public-host", os.Getenv("AOE4_PUBLIC_HOST"), "Public hostname")
+	adminHost := flags.String("admin-host", os.Getenv("AOE4_ADMIN_HOST"), "Admin hostname")
+	workbook := flags.String("workbook", "", "Excel export to import")
+	username := flags.String("user", "", "Account username")
+	player := flags.String("player", "", "Player AoE4 World ID or name for account")
+	change := flags.Bool("must-change", false, "Require changing the initial password")
+	checkBot := flags.Bool("bot", false, "Check the configured Telegram bot without sending a message")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if action == "telegram-check" {
+		return checkTelegramRelay(*checkBot)
+	}
+	db, err := openDB(*dbPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	switch action {
+	case "import":
+		if *workbook == "" {
+			return errors.New("supply -workbook with a Google Sheets Excel export")
+		}
+		report, err := importWorkbook(db, *workbook)
+		if err == nil {
+			fmt.Println(report)
+		}
+		return err
+	case "account":
+		if *username == "" {
+			return errors.New("supply an account username with -user")
+		}
+		secret, err := bufio.NewReader(io.LimitReader(os.Stdin, 1026)).ReadString('\n')
+		if err != nil && err != io.EOF {
+			return err
+		}
+		return setAccount(db, *username, strings.TrimRight(secret, "\r\n"), *player, *change)
+	case "sync":
+		return syncWorld(db)
+	case "civ-sync":
+		return syncCivs(db, *player)
+	case "serve":
+		return serve(db, *listen, *webHost, *adminHost)
+	default:
+		return fmt.Errorf("unknown command %q", action)
+	}
+}
+
+func env(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func openDB(filename string) (*sql.DB, error) {
+	abs, err := filepath.Abs(filename)
+	if err != nil {
+		return nil, err
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+	if !strings.HasPrefix(u.Path, "/") {
+		u.Path = "/" + u.Path
+	}
+	values := url.Values{"_pragma": {"foreign_keys(1)", "busy_timeout(5000)", "journal_mode(WAL)"}, "_txlock": {"immediate"}}
+	u.RawQuery = values.Encode()
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(4)
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func migrate(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version > 1 {
+		return fmt.Errorf("unsupported database version %d", version)
+	}
+	if version == 0 {
+		schema, err := assets.ReadFile("schema.sql")
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(string(schema)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("PRAGMA user_version=1"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func serve(db *sql.DB, listen, publicHost, adminHost string) error {
+	app, err := newApp(db, publicHost, adminHost)
+	if err != nil {
+		return err
+	}
+	server := http.Server{
+		Addr: listen, Handler: app.routes(), ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 15 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = server.Shutdown(timeout)
+	}()
+	log.Printf("AoE4 Hub listening on %s", listen)
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

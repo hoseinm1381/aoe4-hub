@@ -1,0 +1,13 @@
+[Unit]
+Description=SQLite backup for the AoE4 Tournament Hub
+ConditionPathExists=/var/lib/aoe4hub/hub.sqlite
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/aoe4hub/bin/backup-db.py
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/aoe4hub
