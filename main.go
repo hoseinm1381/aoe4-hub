@@ -52,12 +52,24 @@ func run(args []string) error {
 	if action == "telegram-check" {
 		return checkTelegramRelay(*checkBot)
 	}
+	if action == "prepare-legacy-access" {
+		if *workbook == "" {
+			return errors.New("supply -workbook with a Google Sheets Excel export")
+		}
+		return prepareLegacyAccess(*workbook, os.Stdout)
+	}
 	db, err := openDB(*dbPath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	switch action {
+	case "restore-legacy-access":
+		report, err := restoreLegacyAccess(db, os.Stdin)
+		if err == nil {
+			fmt.Println(jsonText(report))
+		}
+		return err
 	case "import":
 		if *workbook == "" {
 			return errors.New("supply -workbook with a Google Sheets Excel export")
@@ -128,7 +140,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -139,7 +151,19 @@ func migrate(db *sql.DB) error {
 		if _, err := tx.Exec(string(schema)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("PRAGMA user_version=1"); err != nil {
+	}
+	if version < 2 {
+		if _, err := tx.Exec(`
+			ALTER TABLE accounts ADD COLUMN legacy_pin INTEGER NOT NULL DEFAULT 0 CHECK(legacy_pin IN (0,1));
+			ALTER TABLE registrations ADD COLUMN signup_window TEXT NOT NULL DEFAULT '';
+			ALTER TABLE registrations ADD COLUMN initial_hash TEXT NOT NULL DEFAULT '';
+			DROP INDEX one_registration_per_event;
+			CREATE UNIQUE INDEX one_registration_per_event ON registrations(tournament_id,player_id)
+				WHERE tournament_id IS NOT NULL AND decision<>'rejected';
+			CREATE UNIQUE INDEX one_registration_per_window ON registrations(signup_window,world_id)
+				WHERE signup_window<>'' AND world_id<>'' AND decision<>'rejected';
+			PRAGMA user_version=2;
+		`); err != nil {
 			return err
 		}
 	}

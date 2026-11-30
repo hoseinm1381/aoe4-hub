@@ -67,16 +67,31 @@
 {{end}}
 
 {{define "register"}}
-<section class="panel form-panel">
+<div class="split">
+<section class="panel">
 {{if .RegistrationOpen}}<h2>{{.Event.Name}}</h2>
+{{if not .Account.Player}}<p>Already a player? <a href="/login">Sign in with your player name and password or legacy PIN.</a></p>{{end}}
 <form method="post" action="/register" class="fields">
-<label>Player name<input required name="name" minlength="2" maxlength="80"></label>
-<label>AoE4 World ID<input required name="world" inputmode="numeric" pattern="[0-9]+" maxlength="19"></label>
-<label>Telegram username <small>Optional</small><input name="telegram" maxlength="80"></label>
+<input type="hidden" name="signup_scope" value="{{.SignupScope}}">
+<label>In-game name<input required name="name" minlength="2" maxlength="80" value="{{.Signup.Name}}"{{if .Account.Player}} readonly{{else}} autocomplete="username"{{end}}></label>
+<label>Telegram username or profile link<input required name="telegram" maxlength="100" value="{{.Signup.Telegram}}" placeholder="@username"{{if .SignupFixedTelegram}} readonly{{end}}></label>
+<label>AoE4 World ID or profile link <small>Optional</small><input name="world" maxlength="256" value="{{.Signup.World}}" placeholder="Player ID or aoe4world.com profile link"{{if .SignupFixedWorld}} readonly{{end}}></label>
+{{if not .Account.Player}}
+<label>Choose a password <small>At least 12 characters</small><input required name="new_password" type="password" minlength="12" maxlength="256" autocomplete="new-password"></label>
+<label>Confirm password<input required name="confirm_password" type="password" minlength="12" maxlength="256" autocomplete="new-password"></label>
+<p class="muted">You can sign in with this password after an admin approves your registration.</p>
+{{end}}
 <button type="submit">Submit registration</button>
 </form>
 {{else}}<h2>Registration is closed</h2><p class="muted">New events will appear here when sign-ups open.</p><a href="/tournaments">Browse tournament history</a>{{end}}
-</section>{{end}}
+</section>
+<div>
+{{if .RegistrationOpen}}<section class="panel"><h2>Current roster</h2>
+{{if .SignupRoster}}<ul class="plain-list">{{range .SignupRoster}}<li>{{.}}</li>{{end}}</ul>
+{{else}}<p class="muted">Approved players will appear here.</p>{{end}}</section>{{end}}
+{{template "tournament-rules" .}}
+</div>
+</div>{{end}}
 
 {{define "elo"}}
 <div class="split">

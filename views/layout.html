@@ -82,17 +82,17 @@
 
 {{define "login"}}<section class="panel form-panel">
 <form method="post" action="{{.Prefix}}/login" class="fields">
-  <label>Username<input name="user" autocomplete="username" required maxlength="100"></label>
-  <label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
+  <label>{{if .Admin}}Username{{else}}Player name or username{{end}}<input name="user" autocomplete="username" required maxlength="100"></label>
+  <label>{{if .Admin}}Password{{else}}Password or legacy PIN{{end}}<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
   <button type="submit">Sign in</button>
-  {{if not .Admin}}<p class="muted">Contact a tournament administrator if you need player access.</p>{{end}}
+  {{if not .Admin}}<p class="muted">Returning from the old site? Use your existing player name and PIN. You’ll set a new password on your first sign-in.</p><a href="/register">Tournament registration</a>{{end}}
 </form>
 </section>{{end}}
 
 {{define "password"}}<section class="panel form-panel">
 {{if .Account.MustChange}}<p>Set a new password to finish activating your account.</p>{{end}}
 <form method="post" action="{{.Prefix}}/password" class="fields">
-  <label>Current password<input type="password" name="old_password" autocomplete="current-password" required maxlength="256"></label>
+  <label>{{if and (not .Admin) .Account.MustChange}}Current password or PIN{{else}}Current password{{end}}<input type="password" name="old_password" autocomplete="current-password" required maxlength="256"></label>
   <label>New password<input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
   <label>Confirm new password<input type="password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
   <button type="submit">Save password</button>

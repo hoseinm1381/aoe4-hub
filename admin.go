@@ -229,6 +229,9 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 		if _, err := tx.Exec(`INSERT INTO settings VALUES('registration_event',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_window'"); err != nil {
+			return err
+		}
 	case "close_registration":
 		if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_event' AND value=?", id); err != nil {
 			return err
@@ -392,7 +395,9 @@ type registrationRow struct {
 
 func (a *app) adminRegistrations(w http.ResponseWriter, r *http.Request, who account) {
 	p := a.base(r, "Registrations", "admin-registrations", true)
-	rows, err := a.db.Query(`SELECT r.id,r.player_name,r.world_id,r.telegram,r.decision,COALESCE(t.name,'Legacy registration'),r.created
+	p.RegistrationOpen, p.Event = a.openRegistration()
+	rows, err := a.db.Query(`SELECT r.id,r.player_name,r.world_id,r.telegram,r.decision,
+		COALESCE(t.name,CASE WHEN r.signup_window<>'' THEN 'General sign-up' ELSE 'Legacy registration' END),r.created
 		FROM registrations r LEFT JOIN tournaments t ON t.id=r.tournament_id ORDER BY r.decision='pending' DESC,r.id DESC LIMIT 200`)
 	if err != nil {
 		a.fail(w, r, true, err)
@@ -412,6 +417,49 @@ func (a *app) adminRegistrations(w http.ResponseWriter, r *http.Request, who acc
 		return
 	}
 	a.render(w, p, 200)
+}
+
+func (a *app) setSignup(w http.ResponseWriter, r *http.Request, who account) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	action := r.Form.Get("action")
+	message := "Public registration updated."
+	if err := changeSignup(a.db, who, action); err != nil {
+		message = businessError(err)
+	}
+	redirect(w, r, a.adminPrefix()+"/registrations", message)
+}
+
+func changeSignup(db *sql.DB, who account, action string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	switch action {
+	case "open_general":
+		if _, err := currentSignup(tx); err == nil {
+			return errors.New("registration is already open")
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO settings VALUES('registration_window',?)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, newToken(18)); err != nil {
+			return err
+		}
+	case "close":
+		if _, err := tx.Exec("DELETE FROM settings WHERE key IN ('registration_window','registration_event')"); err != nil {
+			return err
+		}
+	default:
+		return errors.New("unknown registration action")
+	}
+	if err := audit(tx, who.Name, "registration_"+action, "public signup", ""); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (a *app) registrationAction(w http.ResponseWriter, r *http.Request, who account) {
@@ -436,10 +484,12 @@ func changeRegistration(db *sql.DB, who account, id, action string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var name, world, telegram, status string
+	var name, world, telegram, status, initialHash string
 	var player sql.NullInt64
-	err = tx.QueryRow(`SELECT r.player_name,r.world_id,r.telegram,r.decision,r.player_id FROM registrations r JOIN tournaments t ON t.id=r.tournament_id
-		WHERE r.id=? AND t.status IN ('draft','registration','active')`, id).Scan(&name, &world, &telegram, &status, &player)
+	err = tx.QueryRow(`SELECT r.player_name,r.world_id,r.telegram,r.decision,r.player_id,r.initial_hash
+		FROM registrations r LEFT JOIN tournaments t ON t.id=r.tournament_id
+		WHERE r.id=? AND (r.signup_window<>'' OR t.status IN ('draft','registration','active'))`, id).
+		Scan(&name, &world, &telegram, &status, &player, &initialHash)
 	if err != nil {
 		return err
 	}
@@ -449,9 +499,9 @@ func changeRegistration(db *sql.DB, who account, id, action string) error {
 	if action == "approved" && !player.Valid {
 		var current int64
 		var currentName string
-		err = tx.QueryRow("SELECT id,name FROM players WHERE world_id=?", world).Scan(&current, &currentName)
+		err = tx.QueryRow("SELECT id,name FROM players WHERE (?<>'' AND world_id=?) OR name_key=? LIMIT 1", world, world, nameKey(name)).Scan(&current, &currentName)
 		if errors.Is(err, sql.ErrNoRows) {
-			res, err := tx.Exec("INSERT INTO players(world_id,name,name_key,telegram_handle) VALUES(?,?,?,?)", world, name, nameKey(name), telegram)
+			res, err := tx.Exec("INSERT INTO players(world_id,name,name_key,telegram_handle) VALUES(?,?,?,?)", blank(world), name, nameKey(name), telegram)
 			if err != nil {
 				return err
 			}
@@ -459,14 +509,34 @@ func changeRegistration(db *sql.DB, who account, id, action string) error {
 			if err != nil {
 				return err
 			}
+			if initialHash != "" {
+				if _, err := tx.Exec(`INSERT INTO accounts(username,password_hash,role,player_id)
+					VALUES(?,?,'player',?)`, name, initialHash, current); err != nil {
+					return err
+				}
+			}
 		} else if err != nil {
 			return err
 		} else if nameKey(name) != nameKey(currentName) {
 			return errors.New("this AoE4 World ID belongs to a different player name")
+		} else if initialHash != "" {
+			return errors.New("this player already exists and must sign in before registering")
 		}
 		player = sql.NullInt64{Int64: current, Valid: true}
 	}
-	if _, err = tx.Exec("UPDATE registrations SET decision=?,player_id=? WHERE id=?", action, player, id); err != nil {
+	if action == "approved" {
+		res, err := tx.Exec(`UPDATE players SET status='Active', world_id=COALESCE(world_id,?),
+			telegram_handle=CASE WHEN telegram_handle='' THEN ? ELSE telegram_handle END
+			WHERE id=? AND lower(status) NOT IN ('inactive','banned') AND (?='' OR world_id IS NULL OR world_id=?)`,
+			blank(world), telegram, player, world, world)
+		if err != nil {
+			return err
+		}
+		if count, _ := res.RowsAffected(); count != 1 {
+			return errors.New("the player's status or AoE4 World ID changed after signup")
+		}
+	}
+	if _, err = tx.Exec("UPDATE registrations SET decision=?,player_id=?,initial_hash='' WHERE id=?", action, player, id); err != nil {
 		return err
 	}
 	if err = audit(tx, who.Name, "registration_"+action, id, ""); err != nil {
@@ -563,7 +633,9 @@ func (a *app) adminSettings(w http.ResponseWriter, r *http.Request, who account)
 	p.TelegramStatus = "Setup required"
 	if config, err := botConfig(); err == nil {
 		p.TelegramStatus = "Direct Telegram configured"
-		if config.relay.endpoint != "" { p.TelegramStatus = "Apps Script relay configured" }
+		if config.relay.endpoint != "" {
+			p.TelegramStatus = "Apps Script relay configured"
+		}
 	}
 	p.RegistrationOpen, p.Event = a.openRegistration()
 	if err := a.catalogs(&p); err != nil {

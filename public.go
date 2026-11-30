@@ -134,89 +134,6 @@ func (a *app) stats(w http.ResponseWriter, r *http.Request) {
 	a.render(w, p, 200)
 }
 
-func (a *app) openRegistration() (bool, event) {
-	var e event
-	err := a.db.QueryRow(`SELECT t.id,t.name FROM tournaments t JOIN settings s ON s.key='registration_event' AND s.value=t.id
-		WHERE t.status IN ('registration','active')`).Scan(&e.ID, &e.Name)
-	return err == nil, e
-}
-
-func (a *app) registerPage(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Tournament registration", "register", false)
-	p.RegistrationOpen, p.Event = a.openRegistration()
-	a.render(w, p, 200)
-}
-
-func (a *app) register(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Tournament registration", "register", false)
-	p.RegistrationOpen, p.Event = a.openRegistration()
-	if !p.RegistrationOpen {
-		p.Problem = "Registration is closed."
-		a.render(w, p, 409)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", 400)
-		return
-	}
-	name, world, telegram := strings.TrimSpace(r.Form.Get("name")), strings.TrimSpace(r.Form.Get("world")), strings.TrimSpace(r.Form.Get("telegram"))
-	if len(name) < 2 || len(name) > 80 || !validWorldID(world) || len(telegram) > 80 {
-		p.Problem = "Enter a player name and a valid numeric AoE4 World ID."
-		a.render(w, p, 400)
-		return
-	}
-	tx, err := a.db.Begin()
-	if err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	defer tx.Rollback()
-	var eventID string
-	err = tx.QueryRow(`SELECT t.id FROM tournaments t JOIN settings s ON s.value=t.id AND s.key='registration_event'
-		WHERE t.status IN ('registration','active')`).Scan(&eventID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && eventID != p.Event.ID) {
-		p.Problem = "Registration changed. Reload the page before submitting again."
-		a.render(w, p, 409)
-		return
-	}
-	if err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	var exists bool
-	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM registrations WHERE tournament_id=? AND world_id=? AND decision<>'rejected')`, eventID, world).Scan(&exists)
-	if err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	if exists {
-		p.Problem = "A registration already exists for this player ID."
-		a.render(w, p, 409)
-		return
-	}
-	var playerID any
-	if p.Account.Player > 0 && !p.Account.MustChange {
-		var found int64
-		err = tx.QueryRow("SELECT id FROM players WHERE id=? AND world_id=?", p.Account.Player, world).Scan(&found)
-		if err == nil {
-			playerID = found
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			a.fail(w, r, false, err)
-			return
-		}
-	}
-	_, err = tx.Exec(`INSERT INTO registrations(player_id,player_name,world_id,telegram,kind,created,decision,tournament_id)
-		VALUES(?,?,?,?,'Online',?,'pending',?)`, playerID, name, world, telegram, time.Now().UTC().Format(time.RFC3339), eventID)
-	if err == nil {
-		err = tx.Commit()
-	}
-	if err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
-	redirect(w, r, "/register", "Registration submitted for review.")
-}
-
 func (a *app) teamElo(w http.ResponseWriter, r *http.Request) {
 	p := a.base(r, "Team Elo calculator", "elo", false)
 	p.Query = r.URL.Query().Get("q")
@@ -245,7 +162,7 @@ func (a *app) teamElo(w http.ResponseWriter, r *http.Request) {
 func (a *app) civShop(w http.ResponseWriter, r *http.Request) {
 	p := a.base(r, "Civ Shop", "civshop", false)
 	p.DraftSeed = "Seed A"
-	p.RegistrationOpen, p.Event = a.openRegistration()
+	p.RegistrationOpen, p.Event = a.openEventRegistration()
 	if err := a.catalogs(&p); err != nil {
 		a.fail(w, r, false, err)
 		return
@@ -287,7 +204,7 @@ func (a *app) saveCivShop(w http.ResponseWriter, r *http.Request) {
 			p.Draft[civ.Name] = qty
 		}
 	}
-	p.RegistrationOpen, p.Event = a.openRegistration()
+	p.RegistrationOpen, p.Event = a.openEventRegistration()
 	budget := draftBudgetFor(seed)
 	cart, cost, n, err := readCivCart(r.Form, p.Civs)
 	if budget == 0 || cost > budget || n != 5 || err != nil {

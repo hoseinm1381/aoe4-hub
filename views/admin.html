@@ -69,9 +69,20 @@
 {{end}}
 
 {{define "admin-registrations"}}
+<section class="panel">
+<h2>Public registration</h2>
+{{if .RegistrationOpen}}<p>Open for {{.Event.Name}}.</p>
+<form method="post" action="{{.Prefix}}/registrations">
+<button type="submit" name="action" value="close" class="secondary">Close registration</button>
+</form>
+{{else}}<p>Closed. Open general sign-ups before a tournament is set up, or open sign-ups for a specific draft from Tournaments.</p>
+<form method="post" action="{{.Prefix}}/registrations">
+<button type="submit" name="action" value="open_general">Open general registration</button>
+</form>{{end}}
+</section>
 <div class="event-grid">
 {{range .Registration}}<article class="panel event-admin"><div class="meta"><span class="status">{{label .Decision}}</span><span>{{.Created}}</span></div><h2>{{.Name}}</h2>
-<p>{{.Event}}</p><p class="muted">AoE4 World ID {{.World}}{{if .Telegram}} · {{.Telegram}}{{end}}</p>
+<p>{{.Event}}</p><p class="muted">{{if .World}}AoE4 World ID {{.World}}{{end}}{{if .Telegram}}{{if .World}} · {{end}}{{.Telegram}}{{end}}</p>
 {{if eq .Decision "pending"}}<form method="post" action="{{$.Prefix}}/registration/{{.ID}}" class="actions">
 <button name="action" value="approved">Approve</button><button name="action" value="rejected" class="secondary" data-confirm="Reject this registration?">Reject</button>
 </form>{{end}}</article>{{else}}<div class="panel empty">No registrations yet.</div>{{end}}

@@ -23,6 +23,20 @@ go run . import -db aoe4.sqlite -workbook /private/aoe4-export.xlsx
 
 The report includes legacy rows whose players could not be linked, unusual series formats, and matches marked active under archived tournaments. The raw workbook copy is private and must remain outside version control and the web root. Treat late legacy writes as a new export and reconcile them before opening the new site for production writes.
 
+## Player access and registrations
+
+The admin Registrations page can open a general sign-up window before a tournament exists. Choose the approved general sign-ups in tournament setup when building a roster. To tie sign-ups to a specific draft and use its approved roster automatically, open registration from that tournament. New applicants choose a password and can sign in once an admin approves them. Returning players sign in before submitting.
+
+To restore legacy player access, prepare salted verifiers from a current workbook on a trusted local machine. Feed the protected output to the server's import command through a secure channel. Keep the workbook and verifier file out of Git and remove the temporary verifier file after use.
+
+```sh
+umask 077
+go run . prepare-legacy-access -workbook /private/aoe4-export.xlsx > /private/legacy-access.json
+go run . restore-legacy-access -db aoe4.sqlite < /private/legacy-access.json
+```
+
+Restoration matches the player name and available AoE4 World ID. It skips players with existing accounts and reports any unmatched or blocked records. The old player name and PIN can be used to sign in once and set a new password. The PIN is never stored in the destination database in plaintext.
+
 ## Deployment
 
 [aoe4hub.service.example](ops/aoe4hub.service.example) runs the application as an isolated service account on loopback. The SQLite database lives under `/var/lib/aoe4hub`. Build the Linux binary with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath`. Create the `aoe4hub` service account, put the binary at `/opt/aoe4hub/bin/aoe4hub`, and set `AOE4_PUBLIC_HOST` and `AOE4_ADMIN_HOST` in the protected runtime environment. Terminate HTTPS at your reverse proxy and forward both hostnames to the loopback listener.

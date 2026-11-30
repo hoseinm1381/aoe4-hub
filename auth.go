@@ -62,7 +62,7 @@ func setAccount(db *sql.DB, username, password, player string, force bool) error
 	}
 	defer tx.Rollback()
 	result, err := tx.Exec(`INSERT INTO accounts(username,password_hash,role,player_id,must_change) VALUES(?,?,?,?,?)
-		ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash,must_change=excluded.must_change
+		ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash,must_change=excluded.must_change,legacy_pin=0
 		WHERE accounts.role=excluded.role AND accounts.player_id IS excluded.player_id`,
 		username, saltedPassword(password, newToken(18)), role, playerID, force)
 	if err != nil {

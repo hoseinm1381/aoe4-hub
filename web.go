@@ -60,6 +60,10 @@ type page struct {
 	Tables                                                            []table
 	Players                                                           []entry
 	Registration                                                      []registrationRow
+	Signup                                                            signupFields
+	SignupScope                                                       string
+	SignupRoster                                                      []string
+	SignupFixedWorld, SignupFixedTelegram                             bool
 	Civs                                                              []civOption
 	Maps                                                              []string
 	Members                                                           []teamMember
@@ -121,6 +125,7 @@ func (a *app) base(r *http.Request, title, view string, admin bool) page {
 func navigation(path, prefix string, admin bool) []navLink {
 	items := []navLink{
 		{Label: "Tournaments", Href: "/tournaments", Icon: "trophy"},
+		{Label: "Registration", Href: "/register", Icon: "clipboard-check"},
 		{Label: "Leaderboard", Href: "/leaderboard", Icon: "chart-no-axes-column"},
 		{Label: "Civ Shop", Href: "/civ-shop", Icon: "shield"},
 		{Label: "Predictions", Href: "/predictions", Icon: "list-checks"},
@@ -137,7 +142,7 @@ func navigation(path, prefix string, admin bool) []navLink {
 	}
 	for i := range items {
 		item := &items[i]
-		item.Current = path == item.Href || (!admin && item.Href == "/tournaments" && (strings.HasPrefix(path, "/tournament/") || path == "/register"))
+		item.Current = path == item.Href || (!admin && item.Href == "/tournaments" && strings.HasPrefix(path, "/tournament/"))
 		item.Href = prefix + item.Href
 	}
 	return items
@@ -151,7 +156,7 @@ func (a *app) render(w http.ResponseWriter, p page, status int) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if p.Admin || p.Account.ID > 0 || p.View == "login" {
+	if p.Admin || p.Account.ID > 0 || p.View == "login" || p.View == "register" {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	w.WriteHeader(status)
@@ -202,6 +207,7 @@ func (a *app) routes() http.Handler {
 	admin.HandleFunc("POST /tournaments", a.requireAdmin(a.createTournament))
 	admin.HandleFunc("POST /tournament/{id}", a.requireAdmin(a.tournamentAction))
 	admin.HandleFunc("GET /registrations", a.requireAdmin(a.adminRegistrations))
+	admin.HandleFunc("POST /registrations", a.requireAdmin(a.setSignup))
 	admin.HandleFunc("POST /registration/{id}", a.requireAdmin(a.registrationAction))
 	admin.HandleFunc("GET /players", a.requireAdmin(a.adminPlayers))
 	admin.HandleFunc("POST /player/{id}", a.requireAdmin(a.playerAction))
@@ -309,16 +315,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
 		landing = prefix + "/"
 	}
 	const failure = "The username or password could not be verified."
-	loginAddress := r.RemoteAddr
-	if a.adminHost != "" {
-		// Only Caddy can reach the production backend and it overwrites this header.
-		if ip := net.ParseIP(r.Header.Get("X-Aoe4-Client-IP")); ip != nil {
-			loginAddress = ip.String()
-		}
-	}
-	if address, _, err := net.SplitHostPort(loginAddress); err == nil {
-		loginAddress = address
-	}
+	loginAddress := a.clientAddress(r)
 	if !a.loginAllowed("address:" + loginAddress) {
 		http.Error(w, "Too many sign-in attempts. Try again in ten minutes.", 429)
 		return
@@ -327,20 +324,26 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
 		a.loginPage(w, r, admin, failure)
 		return
 	}
-	if !a.loginAllowed(role + ":" + strings.ToLower(user)) {
+	identityLimit := role + ":" + nameKey(user)
+	if !a.loginAllowed(identityLimit) {
 		http.Error(w, "Too many sign-in attempts. Try again in ten minutes.", 429)
 		return
 	}
 	var id int64
 	var hash string
-	var force bool
-	err := a.db.QueryRow(`SELECT a.id,a.password_hash,a.must_change FROM accounts a LEFT JOIN players p ON a.player_id=p.id
-		WHERE a.username=? AND a.role=? AND (p.id IS NULL OR lower(p.status) NOT IN ('inactive','banned'))`, user, role).Scan(&id, &hash, &force)
+	var force, legacy bool
+	err := a.db.QueryRow(`SELECT a.id,a.password_hash,a.must_change,a.legacy_pin FROM accounts a LEFT JOIN players p ON a.player_id=p.id
+		WHERE a.role=? AND (a.username=? OR (a.username=p.name AND p.name_key=?))
+		AND (p.id IS NULL OR lower(p.status) NOT IN ('inactive','banned'))
+		ORDER BY a.username=? DESC LIMIT 1`, role, user, nameKey(user), user).Scan(&id, &hash, &force, &legacy)
+	if legacy {
+		password = strings.TrimSpace(password)
+	}
 	if !validPassword(hash, password) || err != nil {
 		a.loginPage(w, r, admin, failure)
 		return
 	}
-	_, _ = a.db.Exec("DELETE FROM login_limits WHERE lookup IN (?,?)", "address:"+loginAddress, role+":"+strings.ToLower(user))
+	_, _ = a.db.Exec("DELETE FROM login_limits WHERE lookup IN (?,?)", "address:"+loginAddress, identityLimit)
 	if err := a.session(w, id, admin); err != nil {
 		a.fail(w, r, admin, err)
 		return
@@ -349,6 +352,20 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
 		landing = prefix + "/password"
 	}
 	http.Redirect(w, r, landing, 303)
+}
+
+func (a *app) clientAddress(r *http.Request) string {
+	address := r.RemoteAddr
+	if a.adminHost != "" {
+		// Only Caddy can reach the production backend and it overwrites this header.
+		if ip := net.ParseIP(r.Header.Get("X-Aoe4-Client-IP")); ip != nil {
+			return ip.String()
+		}
+	}
+	if ip, _, err := net.SplitHostPort(address); err == nil {
+		return ip
+	}
+	return address
 }
 
 func (a *app) logout(w http.ResponseWriter, r *http.Request, admin bool) {
@@ -379,11 +396,16 @@ func (a *app) password(w http.ResponseWriter, r *http.Request, admin bool) {
 	}
 	secret := r.Form.Get("new_password")
 	var hash string
-	if err := a.db.QueryRow("SELECT password_hash FROM accounts WHERE id=?", p.Account.ID).Scan(&hash); err != nil {
+	var legacy bool
+	if err := a.db.QueryRow("SELECT password_hash,legacy_pin FROM accounts WHERE id=?", p.Account.ID).Scan(&hash, &legacy); err != nil {
 		a.fail(w, r, admin, err)
 		return
 	}
-	if len(secret) < 12 || len(secret) > 256 || secret != r.Form.Get("confirm_password") || !validPassword(hash, r.Form.Get("old_password")) {
+	current := r.Form.Get("old_password")
+	if legacy {
+		current = strings.TrimSpace(current)
+	}
+	if len(secret) < 12 || len(secret) > 256 || secret != r.Form.Get("confirm_password") || !validPassword(hash, current) || (legacy && strings.TrimSpace(secret) == current) {
 		p.Problem = "Enter your current password and two matching new passwords with at least 12 characters."
 		a.render(w, p, 400)
 		return
@@ -394,7 +416,12 @@ func (a *app) password(w http.ResponseWriter, r *http.Request, admin bool) {
 		return
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec("UPDATE accounts SET password_hash=?,must_change=0 WHERE id=?", saltedPassword(secret, newToken(18)), p.Account.ID); err == nil {
+	result, err := tx.Exec("UPDATE accounts SET password_hash=?,must_change=0,legacy_pin=0 WHERE id=? AND password_hash=?", saltedPassword(secret, newToken(18)), p.Account.ID, hash)
+	if err == nil {
+		if count, _ := result.RowsAffected(); count != 1 {
+			http.Error(w, "The sign-in password changed. Sign in again.", http.StatusConflict)
+			return
+		}
 		_, err = tx.Exec("DELETE FROM sessions WHERE account_id=?", p.Account.ID)
 	}
 	if err == nil {
