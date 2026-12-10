@@ -351,6 +351,9 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 			return err
 		}
 		if budget {
+			if err := setEventSetting(tx, "event_bracket:"+id, "1"); err != nil {
+				return err
+			}
 			if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_window' AND value='legacy-registration'"); err != nil {
 				return err
 			}

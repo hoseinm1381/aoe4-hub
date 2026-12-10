@@ -115,12 +115,17 @@ func (a *app) loadPublicBracket(p *page, r *http.Request) error {
 		stage := m.Stage
 		if m.Stage == "Playoffs" && m.Local {
 			stage = fmt.Sprintf("Playoffs · Round %d", m.Round)
+		} else if m.Local && p.Event.Kind == "league" && m.Round > 0 {
+			stage = fmt.Sprintf("%s · Round %d", m.Stage, m.Round)
 		}
 		if len(p.Stages) == 0 || p.Stages[len(p.Stages)-1].Name != stage {
 			p.Stages = append(p.Stages, stageView{Name: stage})
 		}
 		last := len(p.Stages) - 1
-		p.Stages[last].Rows = append(p.Stages[last].Rows, presentMatch(m, account{}))
+		view := presentMatch(m, account{})
+		view.BudgetDraft = p.Event.BudgetDraft && m.Format == "BO1" && m.First > 0 && m.Second > 0 &&
+			(m.EventStatus == "active" || p.Event.finished())
+		p.Stages[last].Rows = append(p.Stages[last].Rows, view)
 	}
 	return nil
 }
@@ -231,13 +236,16 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/password", 303)
 		return
 	}
-	var err error
-	p.PlayerLineup, err = a.playerLineup(p.Account.Player)
-	if err != nil {
-		a.fail(w, r, false, err)
-		return
+	p.ShowArchive = r.URL.Query().Get("view") == "archive"
+	if !p.ShowArchive {
+		var err error
+		p.PlayerLineup, err = a.playerLineup(p.Account.Player)
+		if err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
 	}
-	matches, err := queryMatches(a.db, " WHERE (m.player1_id=? OR m.player2_id=?) AND COALESCE(t.status,'') NOT IN ('draft','registration') ORDER BY t.status='active' DESC,m.rowid DESC LIMIT 100", p.Account.Player, p.Account.Player)
+	matches, err := a.dashboardMatches(&p, r.URL.Query().Get("page"))
 	if err != nil {
 		a.fail(w, r, false, err)
 		return
@@ -248,7 +256,7 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, false, err)
 			return
 		}
-		if m.EventStatus == "active" && m.participant(p.Account.Player) {
+		if !p.ShowArchive && m.EventStatus == "active" && m.participant(p.Account.Player) {
 			opponent := m.First
 			if opponent == p.Account.Player {
 				opponent = m.Second
@@ -262,11 +270,41 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Matches = append(p.Matches, view)
 	}
-	if err = a.catalogs(&p); err != nil {
-		a.fail(w, r, false, err)
-		return
+	if !p.ShowArchive {
+		if err = a.catalogs(&p); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
 	}
 	a.render(w, p, 200)
+}
+
+func (a *app) dashboardMatches(p *page, pageNumber string) ([]matchState, error) {
+	const scope = " WHERE (m.player1_id=? OR m.player2_id=?) AND COALESCE(t.status,'') NOT IN ('draft','registration')"
+	const active = "COALESCE(t.status,'')='active' AND m.status NOT IN ('settled','completed','archived')"
+	const pageSize = 20
+	player := p.Account.Player
+	total := 0
+	err := a.db.QueryRow("SELECT count(*),count(CASE WHEN "+active+" THEN 1 END) FROM matches m "+
+		"LEFT JOIN tournaments t ON t.id=m.tournament_id"+scope, player, player).Scan(&total, &p.ActiveMatches)
+	if err != nil {
+		return nil, err
+	}
+	p.ArchiveMatches = total - p.ActiveMatches
+	if !p.ShowArchive {
+		return queryMatches(a.db, scope+" AND "+active+" ORDER BY t.name,m.round_no,m.rowid LIMIT 100", player, player)
+	}
+	p.ArchivePages = max(1, (p.ArchiveMatches+pageSize-1)/pageSize)
+	current, _ := strconv.Atoi(pageNumber)
+	p.ArchivePage = min(max(1, current), p.ArchivePages)
+	if p.ArchivePage > 1 {
+		p.ArchivePrevious = p.ArchivePage - 1
+	}
+	if p.ArchivePage < p.ArchivePages {
+		p.ArchiveNext = p.ArchivePage + 1
+	}
+	const ordered = " ORDER BY COALESCE(NULLIF(m.settled_at,''),NULLIF(t.ends,''),t.starts,'') DESC,m.rowid DESC LIMIT ? OFFSET ?"
+	return queryMatches(a.db, scope+" AND NOT ("+active+")"+ordered, player, player, pageSize, (p.ArchivePage-1)*pageSize)
 }
 
 func resultFrom(r *http.Request) resultReport {

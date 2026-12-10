@@ -86,7 +86,7 @@
 </form>{{end}}
 <div class="bracket">{{range .Stages}}<section class="panel round"><h3>{{.Name}}</h3>
 {{range .Rows}}<div class="fixture"><div><strong>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}}</strong><span class="vs">vs</span><strong>{{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</strong></div>
-<div><span>{{.Format}} · {{tr $.Lang .DisplayStatus}}</span>{{if .Scores}}<strong>{{.Scores}}</strong>{{else if .Winner}}<strong>{{.Winner}}</strong>{{end}}</div></div>{{end}}</section>
+<div><span>{{.Format}} · {{tr $.Lang .DisplayStatus}}</span>{{if .Scores}}<strong>{{.Scores}}</strong>{{else if .Winner}}<strong>{{.Winner}}</strong>{{end}}{{if .BudgetDraft}}<a class="secondary compact" href="/match/{{.ID}}/draft">{{tr $.Lang "Watch draft"}}</a>{{end}}</div></div>{{end}}</section>
 {{else}}<p class="muted">{{tr $.Lang "No matches have been recorded for this tournament."}}</p>{{end}}</div></section>
 {{else}}<p class="panel">{{tr .Lang "Fixtures have not been published yet."}}</p>{{end}}
 {{end}}

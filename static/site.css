@@ -1698,7 +1698,12 @@ details > form { margin-top: 12px; }
 }
 .draft-map-tile:nth-of-type(3n+2) { border-block-start-color: var(--gold); background: linear-gradient(155deg, var(--gold-soft), var(--surface-soft) 64%); }
 .draft-map-tile:nth-of-type(3n) { border-block-start-color: var(--emerald); background: linear-gradient(155deg, var(--emerald-soft), var(--surface-soft) 64%); }
-.draft-map-tile[data-map-state="Banned"] { border-color: var(--crimson); background: var(--surface-soft); }
+.draft-map-tile[data-map-state="Banned"] {
+  border-color: var(--crimson);
+  color: var(--fg);
+  background: color-mix(in srgb, var(--crimson) 18%, var(--surface));
+}
+.draft-map-tile[data-map-state="Banned"] small { color: var(--fg); font-weight: 800; }
 .draft-map-tile[data-map-state="Selected map"] { border: 2px solid var(--emerald); background: var(--emerald-soft); }
 .draft-map-tile:disabled, .draft-inventory-card:disabled { opacity: 1; cursor: default; }
 .draft-map-tile[data-map-state="Not drawn"], .draft-inventory-card.exhausted { color: var(--muted); }
@@ -1709,6 +1714,30 @@ details > form { margin-top: 12px; }
 .draft-reveal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .draft-lock { display: grid; gap: 8px; padding: 12px; background: var(--raised); border-radius: var(--radius-sm); }
 .draft-lock span { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: var(--muted); }
+.draft-lock[data-pick-state="locked"] { background: var(--sapphire-soft); border: 1px solid var(--sapphire); }
+.draft-lock[data-pick-state="revealed"] { background: var(--emerald-soft); border: 1px solid var(--emerald); }
+.draft-lock[data-pick-state="choosing"] { background: var(--raised); border: 1px dashed var(--edge-strong); }
+.draft-phase, .draft-observer {
+  display: inline-flex; padding: 5px 12px; border-radius: var(--radius-pill); color: var(--fg); font-weight: 750;
+}
+.draft-phase[data-phase="turn"] { background: var(--sapphire-soft); border: 1px solid var(--sapphire); }
+.draft-phase[data-phase="waiting"], .draft-observer { background: var(--gold-soft); border: 1px solid var(--gold); }
+.draft-phase[data-phase="complete"] { background: var(--emerald-soft); border: 1px solid var(--emerald); }
+.draft-event-name { margin-block: 6px 0; color: var(--muted); }
+.draft-captains { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 8px; margin-block: 14px; }
+.draft-captain { display: grid; gap: 3px; border: 1px solid var(--edge); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--surface-soft); }
+.draft-captain small { color: var(--muted); }
+.draft-captain strong { overflow-wrap: anywhere; }
+.draft-share { margin-block: 8px; }
+.draft-share input { margin-top: 8px; min-width: 0; max-width: 100%; }
+.draft-inventory-card[data-stock-state="spent"], .draft-inventory-card.exhausted {
+  background: color-mix(in srgb, var(--crimson) 8%, var(--surface-soft));
+  border-style: dashed;
+}
+.draft-inventory-card[data-stock-state="available"]:enabled { border-color: var(--sapphire); }
+.player-match-tabs { margin-block: 0 16px; }
+.player-match-tabs a bdi { margin-inline-start: 4px; font-size: .9em; }
+.player-match-pages { justify-content: center; margin-block: 16px; }
 .player-inventory .section-head { margin-block-end: 10px; }
 [lang="fa"] :is(.draft-arena, .player-inventory, .draft-reveal, .draft-inventory) { direction: rtl; }
 @media (max-width: 480px) {

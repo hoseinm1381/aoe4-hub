@@ -25,7 +25,7 @@ type resultReport struct {
 
 type matchState struct {
 	ID, Event, Stage, Format, Player1, Player2, Status, Winner string
-	Next, Proposal, EventStatus                                string
+	Next, Proposal, EventStatus, EventName                     string
 	First, Second, Reporter                                    int64
 	Score1, Score2, Shift1, Shift2, Side, Round                int
 	Local                                                      bool
@@ -33,11 +33,11 @@ type matchState struct {
 
 const matchQuery = `SELECT m.id,COALESCE(m.tournament_id,''),m.stage,m.format,m.player1,m.player2,m.status,m.winner,
 	COALESCE(m.next_match,''),m.proposal,COALESCE(t.status,''),COALESCE(m.player1_id,0),COALESCE(m.player2_id,0),COALESCE(m.reported_by,0),
-	m.score1,m.score2,m.shift1,m.shift2,COALESCE(m.next_side,0),m.round_no,m.created_here FROM matches m LEFT JOIN tournaments t ON t.id=m.tournament_id`
+	m.score1,m.score2,m.shift1,m.shift2,COALESCE(m.next_side,0),m.round_no,m.created_here,COALESCE(t.name,'') FROM matches m LEFT JOIN tournaments t ON t.id=m.tournament_id`
 
 func (m *matchState) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&m.ID, &m.Event, &m.Stage, &m.Format, &m.Player1, &m.Player2, &m.Status, &m.Winner, &m.Next, &m.Proposal, &m.EventStatus,
-		&m.First, &m.Second, &m.Reporter, &m.Score1, &m.Score2, &m.Shift1, &m.Shift2, &m.Side, &m.Round, &m.Local)
+		&m.First, &m.Second, &m.Reporter, &m.Score1, &m.Score2, &m.Shift1, &m.Shift2, &m.Side, &m.Round, &m.Local, &m.EventName)
 }
 
 func (m matchState) mutable() bool {

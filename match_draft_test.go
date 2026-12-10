@@ -141,3 +141,93 @@ func TestPracticeRoomUsesSeparateCaptainSeats(t *testing.T) {
 		t.Fatal("a third person joined a full practice room")
 	}
 }
+
+func TestOfficialDraftObserverRequiresLoginAndNeverSeesHiddenPick(t *testing.T) {
+	db := testDatabase(t)
+	if _, err := db.Exec(`INSERT INTO players(id,name,name_key) VALUES (1,'First Captain','firstcaptain'),(2,'Second Captain','secondcaptain'),(3,'Observer','observer');
+		INSERT INTO tournaments(id,name,kind,status) VALUES('budget','Budget Tournament','league','active');
+		INSERT INTO settings VALUES('budget_draft:budget','hekyr');
+		INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id) VALUES
+		('first','budget','League A','BO1','First Captain','Second Captain',1,2);
+		INSERT INTO draft_rooms(id,match_id,selected_map,created_at) VALUES('room','first','Gorge',0);
+		INSERT INTO draft_moves VALUES('room','civ',1,1,1,'English');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := setAccount(db, "Observer", "synthetic-password", "Observer", false); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newApp(db, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.routes()
+	const watch = "/match/first/draft"
+	unauth := httptest.NewRecorder()
+	h.ServeHTTP(unauth, httptest.NewRequest(http.MethodGet, watch, nil))
+	if unauth.Code != http.StatusSeeOther || unauth.Header().Get("Location") != "/login?next=%2Fmatch%2Ffirst%2Fdraft" {
+		t.Fatal("an anonymous observer must sign in and return to the requested draft")
+	}
+	signin := requestForm(h, "/login", url.Values{"user": {"Observer"}, "password": {"synthetic-password"}, "next": {watch}}, nil)
+	if signin.Code != http.StatusSeeOther || signin.Header().Get("Location") != watch {
+		t.Fatal("observer did not return to the draft after sign-in")
+	}
+	cookie := signin.Result().Cookies()[0]
+	fragment := func(etag string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, watch+"?live=1", nil)
+		req.AddCookie(cookie)
+		req.Header.Set("If-None-Match", etag)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	first := fragment("")
+	body := first.Body.String()
+	if first.Code != http.StatusOK || !strings.Contains(body, "First Captain") || !strings.Contains(body, "Second Captain") ||
+		!strings.Contains(body, "Observer · read only") || !strings.Contains(body, "Locked in") ||
+		strings.Contains(body, "English") || strings.Contains(body, "method=\"post\"") {
+		t.Fatal("the read-only live fragment exposed private state or hid the participants")
+	}
+	etag := first.Header().Get("ETag")
+	if etag == "" || fragment(etag).Code != http.StatusNotModified {
+		t.Fatal("unchanged fragments should not replace the board")
+	}
+	tamper := requestForm(h, "/player/match/first/draft?live=1", url.Values{"action": {"pick"}, "choice": {"English"}}, cookie)
+	if tamper.Code != http.StatusForbidden {
+		t.Fatal("an observer submitted a captain action")
+	}
+	if _, err := db.Exec("INSERT INTO draft_moves VALUES('room','civ',2,2,2,'French')"); err != nil {
+		t.Fatal(err)
+	}
+	last := fragment(etag)
+	if last.Code != http.StatusOK || !strings.Contains(last.Body.String(), "English") || !strings.Contains(last.Body.String(), "French") {
+		t.Fatal("the observer did not receive the reveal")
+	}
+}
+
+func TestDashboardSeparatesAndPaginatesArchive(t *testing.T) {
+	db := testDatabase(t)
+	if _, err := db.Exec(`INSERT INTO players(id,name,name_key) VALUES (1,'One','one'),(2,'Two','two');
+		INSERT INTO tournaments(id,name,kind,status) VALUES('current','Current League','league','active'),
+		('past','Past League','league','archived'),('unpublished','Unpublished','league','draft');
+		INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id,status) VALUES
+		('current','current','League A','BO1','One','Two',1,2,'pending'),
+		('complete','current','League A','BO1','One','Two',1,2,'settled'),
+		('hidden','unpublished','League A','BO1','One','Two',1,2,'pending');
+		WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<22)
+		INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id,status)
+		SELECT 'old-'||n,'past','League A','BO1','One','Two',1,2,'archived' FROM seq;`); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{db: db}
+	p := page{Account: account{Player: 1}}
+	items, err := a.dashboardMatches(&p, "")
+	if err != nil || len(items) != 1 || items[0].ID != "current" || p.ArchiveMatches != 23 {
+		t.Fatalf("unexpected current matches or totals: %v %v", items, err)
+	}
+	p.ShowArchive = true
+	items, err = a.dashboardMatches(&p, "999")
+	if err != nil || len(items) != 3 || p.ArchivePage != 2 || p.ArchivePrevious != 1 || p.ArchiveNext != 0 ||
+		items[len(items)-1].ID != "complete" {
+		t.Fatalf("unexpected paginated archive: %v %v", items, err)
+	}
+}

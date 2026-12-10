@@ -46,7 +46,7 @@ func run(args []string) error {
 	player := flags.String("player", "", "Player AoE4 World ID or name for account")
 	change := flags.Bool("must-change", false, "Require changing the initial password")
 	checkBot := flags.Bool("bot", false, "Check the configured Telegram bot without sending a message")
-	eventID := flags.String("event", "", "Legacy event ID to prepare")
+	eventID := flags.String("event", "", "Tournament ID")
 	withdrawn := flags.String("withdrawn", "", "Confirmed withdrawn player")
 	apply := flags.Bool("apply", false, "Commit a staged legacy league")
 	if err := flags.Parse(args); err != nil {
@@ -70,6 +70,15 @@ func run(args []string) error {
 	}
 	defer db.Close()
 	switch action {
+	case "start-tournament":
+		if *eventID == "" {
+			return errors.New("supply the tournament ID with -event")
+		}
+		if err := changeTournament(db, account{Name: "operator", Role: "admin"}, *eventID, "activate"); err != nil {
+			return err
+		}
+		fmt.Printf("Started and published tournament %s.\n", *eventID)
+		return nil
 	case "stage-budget-league":
 		report, err := stageBudgetLeague(db, os.Stdin, *apply)
 		if err == nil {

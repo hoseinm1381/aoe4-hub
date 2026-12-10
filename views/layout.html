@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=match-draft1">
+<link rel="stylesheet" href="/static/site.css?v=match-draft2">
 {{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=imperial3">{{end}}
 <script src="/static/site.js?v=imperial3" defer></script>
 {{if .Admin}}<script src="/static/admin.js?v=imperial3" defer></script>{{end}}
 {{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
-{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=1" defer></script>{{end}}
+{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=2" defer></script>{{end}}
 </head>
 <body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}{{if eq .View "match-draft"}} draft-page{{end}}">
 <a class="skip" href="#content">{{tr $.Lang "Skip to content"}}</a>
@@ -43,7 +43,7 @@
 {{end}}
 <main id="content" class="content">
   {{if .Message}}<p class="notice" role="status">{{tr .Lang .Message}}</p>{{end}}
-  {{if .Problem}}<p class="notice problem" role="alert">{{tr .Lang .Problem}}</p>{{end}}
+  {{if and .Problem (ne .View "match-draft")}}<p class="notice problem" role="alert">{{tr .Lang .Problem}}</p>{{end}}
   {{if eq .View "home"}}{{template "home" .}}
   {{else}}
     {{if ne .View "civshop"}}<div class="page-head"><h1>{{tr .Lang .Title}}</h1>{{if and .Account.ID (or (eq .View "player") (eq .View "admin-home"))}}<a href="{{.Prefix}}/password">{{tr $.Lang "Change password"}}</a>{{end}}</div>{{end}}
@@ -57,7 +57,8 @@
     {{else if eq .View "register"}}{{template "register" .}}
     {{else if eq .View "elo"}}{{template "elo" .}}
     {{else if eq .View "civshop"}}{{template "civshop" .}}
-    {{else if or (eq .View "player") (eq .View "admin-matches")}}{{if .Admin}}{{template "match-filters" .}}{{else}}{{template "player-budget-lineup" .}}{{end}}{{template "editable-matches" .}}
+    {{else if eq .View "player"}}{{template "player-matches" .}}
+    {{else if eq .View "admin-matches"}}{{template "match-filters" .}}{{template "editable-matches" .}}
     {{else if eq .View "login"}}{{template "login" .}}
     {{else if eq .View "password"}}{{template "password" .}}
     {{else if eq .View "admin-home"}}{{template "admin-home" .}}
@@ -93,6 +94,7 @@
 
 {{define "login"}}<section class="panel form-panel">
 <form method="post" action="{{.Prefix}}/login" class="fields">
+  {{if .DraftReturn}}<input type="hidden" name="next" value="{{.DraftReturn}}"><p>{{tr .Lang "Sign in to enter this tournament draft."}}</p>{{end}}
   <label>{{if .Admin}}{{tr $.Lang "Username"}}{{else}}{{tr $.Lang "Player name or username"}}{{end}}<input name="user" autocomplete="username" required maxlength="100"></label>
   <label>{{if .Admin}}{{tr $.Lang "Password"}}{{else}}{{tr $.Lang "Password or legacy PIN"}}{{end}}<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
   <button type="submit">{{tr $.Lang "Sign in"}}</button>
@@ -103,6 +105,7 @@
 {{define "password"}}<section class="panel form-panel">
 {{if .Account.MustChange}}<p>{{tr $.Lang "Set a new password to finish activating your account."}}</p>{{end}}
 <form method="post" action="{{.Prefix}}/password" class="fields">
+  {{if .DraftReturn}}<input type="hidden" name="next" value="{{.DraftReturn}}">{{end}}
   <label>{{if and (not .Admin) .Account.MustChange}}{{tr $.Lang "Current password or PIN"}}{{else}}{{tr $.Lang "Current password"}}{{end}}<input type="password" name="old_password" autocomplete="current-password" required maxlength="256"></label>
   <label>{{tr $.Lang "New password"}}<input type="password" name="new_password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
   <label>{{tr $.Lang "Confirm new password"}}<input type="password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
@@ -110,13 +113,28 @@
 </form>
 </section>{{end}}
 
+{{define "player-matches"}}
+{{if not .ShowArchive}}{{template "player-budget-lineup" .}}{{end}}
+<nav class="player-match-tabs hub-tabs" aria-label="{{tr .Lang "Your matches"}}">
+  <a href="/player"{{if not .ShowArchive}} aria-current="page"{{end}}>{{tr .Lang "Current matches"}} <bdi>{{.ActiveMatches}}</bdi></a>
+  <a href="/player?view=archive"{{if .ShowArchive}} aria-current="page"{{end}}>{{tr .Lang "Match archive"}} <bdi>{{.ArchiveMatches}}</bdi></a>
+</nav>
+{{template "editable-matches" .}}
+{{if and .ShowArchive (gt .ArchivePages 1)}}
+<nav class="actions player-match-pages" aria-label="{{tr .Lang "Archive pages"}}">
+  {{if .ArchivePrevious}}<a class="secondary compact" href="/player?view=archive&amp;page={{.ArchivePrevious}}">{{tr .Lang "Previous page"}}</a>{{end}}
+  <span>{{tr .Lang "Page"}} <bdi>{{.ArchivePage}} / {{.ArchivePages}}</bdi></span>
+  {{if .ArchiveNext}}<a class="secondary compact" href="/player?view=archive&amp;page={{.ArchiveNext}}">{{tr .Lang "Next page"}}</a>{{end}}
+</nav>{{end}}
+{{end}}
+
 {{define "editable-matches"}}
-{{if not .Matches}}<section class="panel"><p class="muted">{{tr $.Lang "No matches to show."}}</p></section>{{end}}
+{{if not .Matches}}<section class="panel"><p class="muted">{{if $.ShowArchive}}{{tr $.Lang "No archived matches."}}{{else if not $.Admin}}{{tr $.Lang "No current matches."}}{{else}}{{tr $.Lang "No matches to show."}}{{end}}</p></section>{{end}}
 <div class="match-list">
 {{range .Matches}}
 <article class="panel match-panel">
   {{if .OpponentContact}}<a href="{{.OpponentContact}}" rel="noreferrer">{{tr $.Lang "Contact opponent"}} · Telegram</a>{{end}}
-  <header><div><small>{{.Stage}} · {{.Format}}</small><h2>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}} <span class="vs">vs</span> {{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</h2></div><span class="status">{{tr $.Lang .DisplayStatus}}</span></header>
+  <header><div><small>{{if .EventName}}<bdi>{{.EventName}}</bdi> · {{end}}<bdi>{{.Stage}}</bdi> · <bdi>{{.Format}}</bdi></small><h2>{{if .Player1}}<bdi>{{.Player1}}</bdi>{{else}}TBD{{end}} <span class="vs">vs</span> {{if .Player2}}<bdi>{{.Player2}}</bdi>{{else}}TBD{{end}}</h2></div><span class="status">{{tr $.Lang .DisplayStatus}}</span></header>
   {{if .Scores}}<p class="score">{{tr $.Lang "Score"}} <strong>{{.Scores}}</strong>{{if .Winner}} · {{.Winner}}{{end}}</p>{{else if .Winner}}<p>{{.Winner}}</p>{{end}}
   {{if .Proposed}}<p>{{tr $.Lang "Proposed result"}} <strong>{{.Proposed}}</strong></p>{{end}}
   {{if .BudgetDraft}}{{if not $.Admin}}<p><a class="button compact" href="/player/match/{{.ID}}/draft">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a></p>
@@ -127,7 +145,7 @@
   <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="actions">
     <button name="action" value="confirm">{{tr $.Lang "Confirm result"}}</button>{{if not $.Admin}}<button class="secondary" name="action" value="dispute">{{tr $.Lang "Dispute"}}</button>{{end}}
   </form>{{end}}
-  {{if and .CanReport (or (not .BudgetDraft) .DraftReady)}}
+  {{if and (not $.ShowArchive) .CanReport (or (not .BudgetDraft) .DraftReady)}}
   <details><summary>{{if $.Admin}}{{tr $.Lang "Enter and settle result"}}{{else}}{{tr $.Lang "Report result"}}{{end}}</summary>
     <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="fields inline-fields">
       <label>{{.Player1}} {{tr $.Lang "wins"}}<input type="number" min="0" max="4" name="score1" required></label>

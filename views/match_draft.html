@@ -1,6 +1,5 @@
 {{define "match-draft"}}
-{{with .MatchDraft}}
-{{if .CanCreate}}
+{{if .MatchDraft.CanCreate}}
 <section class="feature-banner match-draft-intro">
   <div><h2>{{tr $.Lang "Persian League 3 map pool"}}</h2>
     <p>{{tr $.Lang "Ban four maps, draw one of the three left, then pick civilizations in secret."}}</p></div>
@@ -19,11 +18,31 @@
   </form>
 </div>
 {{else}}
-<section class="panel draft-arena" {{if .Waiting}}data-draft-watch="{{.Revision}}" data-draft-url="{{.URL}}"{{end}}>
+<p class="notice problem" data-draft-connection hidden role="status">{{tr .Lang "Connection interrupted. Reconnecting to the draft…"}}</p>
+{{template "draft-live-panel" .}}
+{{end}}
+{{end}}
+
+{{define "draft-live-panel"}}
+<div data-draft-live data-draft-url="{{.MatchDraft.URL}}" {{if .MatchDraft.Live}}data-draft-poll{{end}}>
+{{if .Problem}}<p class="notice problem" role="alert">{{tr .Lang .Problem}}</p>{{end}}
+{{with .MatchDraft}}
+<section class="panel draft-arena">
   <header class="draft-arena-head">
-    <div><span class="status">{{tr $.Lang .Stage}}</span><h2><bdi>{{if .Practice}}{{tr $.Lang .First}}{{else}}{{.First}}{{end}}</bdi> <span class="vs">vs</span> <bdi>{{if .Practice}}{{tr $.Lang .Second}}{{else}}{{.Second}}{{end}}</bdi></h2></div>
-    <a class="secondary compact" href="{{if .Official}}/player{{else}}/draft{{end}}">{{if .Official}}{{tr $.Lang "Player dashboard"}}{{else}}{{tr $.Lang "Practice draft"}}{{end}}</a>
+    <div><span class="draft-phase" data-phase="{{if .Reveal}}complete{{else if or .CanBan .CanPick}}turn{{else}}waiting{{end}}" role="status">{{tr $.Lang .Stage}}</span>
+      {{if .EventName}}<p class="draft-event-name"><a href="{{.EventURL}}"><bdi>{{.EventName}}</bdi></a> · BO1</p>{{end}}
+    </div>
+    {{if .Observer}}<span class="draft-observer">{{tr $.Lang "Observer · read only"}}</span>{{if .ParticipantURL}}<a class="secondary compact" href="{{.ParticipantURL}}">{{tr $.Lang "Open match draft"}}</a>{{end}}
+    {{else}}<a class="secondary compact" href="{{if .Official}}/player{{else}}/draft{{end}}">{{if .Official}}{{tr $.Lang "Player dashboard"}}{{else}}{{tr $.Lang "Practice draft"}}{{end}}</a>{{end}}
   </header>
+  <div class="draft-captains">
+    <div class="draft-captain"><small>{{tr $.Lang "Host"}}</small><strong><bdi>{{if .Practice}}{{tr $.Lang .First}}{{else}}{{.First}}{{end}}</bdi></strong></div>
+    <span class="vs">vs</span>
+    <div class="draft-captain"><small>{{tr $.Lang "Guest"}}</small><strong><bdi>{{if .Practice}}{{tr $.Lang .Second}}{{else}}{{.Second}}{{end}}</bdi></strong></div>
+  </div>
+  {{if and .Official (not .Observer)}}<details class="draft-share"><summary>{{tr $.Lang "Observer link"}}</summary>
+    <input aria-label="{{tr $.Lang "Observer link"}}" data-draft-invite value="{{.Invite}}" readonly dir="ltr">
+  </details>{{end}}
   {{if .CanJoin}}<form method="post" action="{{.URL}}"><button name="action" value="join">{{tr $.Lang "Join as guest"}}</button></form>
   {{else if and .Practice (not .Solo) (eq .Stage "Waiting for a guest")}}<p>{{tr $.Lang "Share this room link with the guest captain."}}</p><input aria-label="{{tr $.Lang "Room link"}}" data-draft-invite value="{{.Invite}}" readonly dir="ltr">
   {{else if .Map}}<p class="draft-selected-map"><span>{{tr $.Lang "Selected map"}}</span><strong><bdi>{{.Map}}</bdi></strong></p>
@@ -32,20 +51,21 @@
   <div class="draft-steps" aria-label="{{tr $.Lang "Map ban order"}}">
     <span>{{tr $.Lang "Host"}}</span><span>{{tr $.Lang "Guest"}}</span><span>{{tr $.Lang "Guest"}}</span><span>{{tr $.Lang "Host"}}</span>
   </div>
-  <form method="post" action="{{.URL}}" class="draft-map-grid">
+  {{if .CanBan}}<form method="post" action="{{.URL}}" class="draft-map-grid">
     <input type="hidden" name="action" value="ban"><input type="hidden" name="revision" value="{{.Revision}}">
+  {{else}}<div class="draft-map-grid">{{end}}
     {{range .Maps}}<button name="choice" value="{{.Name}}" class="draft-map-tile" data-map-state="{{.State}}"
       {{if or (not $.MatchDraft.CanBan) .State}}disabled{{end}}>
       {{template "icon" "shield"}}<strong><bdi>{{.Name}}</bdi></strong>
-      <small>{{if .State}}{{tr $.Lang .State}}{{else if $.MatchDraft.CanBan}}{{tr $.Lang "Ban map"}}{{else}}{{tr $.Lang "In map pool"}}{{end}}</small>
+      <small>{{if eq .State "Banned"}}× {{else if eq .State "Selected map"}}✓ {{end}}{{if .State}}{{tr $.Lang .State}}{{else if $.MatchDraft.CanBan}}{{tr $.Lang "Ban map"}}{{else}}{{tr $.Lang "In map pool"}}{{end}}</small>
     </button>{{end}}
-  </form>
+  {{if .CanBan}}</form>{{else}}</div>{{end}}
 </section>
 {{if .Map}}
 <section class="panel">
   <h2>{{tr $.Lang "Civilization picks"}}</h2>
   <div class="draft-reveal">
-    {{range $i, $pick := .Picks}}<div class="draft-lock">
+    {{range $i, $pick := .Picks}}<div class="draft-lock" data-pick-state="{{if $.MatchDraft.Reveal}}revealed{{else if index $.MatchDraft.Ready $i}}locked{{else}}choosing{{end}}">
       <strong><bdi>{{if eq $i 0}}{{if $.MatchDraft.Practice}}{{tr $.Lang $.MatchDraft.First}}{{else}}{{$.MatchDraft.First}}{{end}}{{else}}{{if $.MatchDraft.Practice}}{{tr $.Lang $.MatchDraft.Second}}{{else}}{{$.MatchDraft.Second}}{{end}}{{end}}</bdi></strong>
       {{if $pick.Name}}<span>{{if $pick.Flag}}<img src="{{$pick.Flag}}" width="54" height="38" alt="">{{end}} <bdi>{{tr $.Lang $pick.Name}}</bdi></span>
       {{else if index $.MatchDraft.Ready $i}}<span>{{tr $.Lang "Locked in"}}</span>
@@ -58,16 +78,16 @@
     <input type="hidden" name="room" value="{{.RoomID}}"><button name="action" value="undo" class="secondary compact">{{tr $.Lang "Release my hidden pick"}}</button></form>{{end}}
   {{if and .Side .Civs}}<form method="post" action="{{.URL}}" class="draft-inventory">
     <input type="hidden" name="action" value="pick"><input type="hidden" name="room" value="{{.RoomID}}">
-    {{range .Civs}}<button name="choice" value="{{.Name}}" class="draft-inventory-card" data-confirm="{{tr $.Lang "Lock in this civilization?"}}" {{if or (not $.MatchDraft.CanPick) (not .Remaining)}}disabled{{end}}>
+    {{range .Civs}}<button name="choice" value="{{.Name}}" class="draft-inventory-card" data-stock-state="{{if .Remaining}}available{{else}}spent{{end}}" data-confirm="{{tr $.Lang "Lock in this civilization?"}}" {{if or (not $.MatchDraft.CanPick) (not .Remaining)}}disabled{{end}}>
       {{if .Flag}}<img src="{{.Flag}}" width="68" height="48" alt="" loading="lazy">{{end}}<strong><bdi>{{tr $.Lang .Name}}</bdi></strong>
-      {{if $.MatchDraft.Official}}<small>{{.Remaining}} / {{.Purchased}} {{tr $.Lang "copies left"}}</small>{{end}}
+      {{if $.MatchDraft.Official}}<small>{{if .Remaining}}{{.Remaining}} / {{.Purchased}} {{tr $.Lang "copies left"}}{{else}}{{tr $.Lang "Out of copies"}}{{end}}</small>{{end}}
     </button>{{end}}
   </form>{{end}}
   {{end}}
 </section>
 {{end}}
 {{end}}
-{{end}}
+</div>
 {{end}}
 
 {{define "player-budget-lineup"}}

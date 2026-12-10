@@ -482,5 +482,19 @@
   "Reopen the match result before resetting its draft.": "پیش از بازنشانی درفت، نتیجهٔ مسابقه را باز کنید.",
   "approved players": "بازیکن تأییدشده",
   "official lineups": "ترکیب رسمی",
-  "The imported league already has a finalized roster.": "فهرست این لیگ از قبل نهایی شده است."
+  "The imported league already has a finalized roster.": "فهرست این لیگ از قبل نهایی شده است.",
+  "Sign in to enter this tournament draft.": "برای ورود به درفت این مسابقه وارد حساب بازیکن شوید.",
+  "Current matches": "مچ‌های جاری",
+  "Match archive": "بایگانی مچ‌ها",
+  "Archive pages": "صفحه‌های بایگانی",
+  "Previous page": "صفحهٔ قبل",
+  "Next page": "صفحهٔ بعد",
+  "Page": "صفحه",
+  "No archived matches.": "مچی در بایگانی نیست.",
+  "No current matches.": "مچ جاری ندارید.",
+  "Watch draft": "تماشای درفت",
+  "Observer link": "لینک تماشاگر",
+  "Observer · read only": "تماشاگر · فقط مشاهده",
+  "Out of copies": "سیو تمام شده",
+  "Connection interrupted. Reconnecting to the draft…": "ارتباط قطع شد. در حال اتصال دوباره به درفت…"
 }

@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
+	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -19,6 +24,14 @@ var budgetCivs = []string{"Abbasid Dynasty", "Ayyubids", "Byzantines", "Chinese"
 	"Macedonian Dynasty", "Malians", "Mongols", "Order of the Dragon", "Ottomans", "Rus", "Scots", "Sengoku Daimyo",
 	"Tughlaq Dynasty", "Vikings", "Zhu Xi's Legacy"}
 var budgetMapTurns = [...]int{1, 2, 2, 1}
+var draftReturnPath = regexp.MustCompile(`^/(?:player/)?match/[A-Za-z0-9_-]{1,120}/draft$`)
+
+func allowedDraftReturn(path string) string {
+	if draftReturnPath.MatchString(path) {
+		return path
+	}
+	return ""
+}
 
 func budgetCivilization(name string) bool { return slices.Contains(budgetCivs, name) }
 
@@ -37,13 +50,15 @@ type draftCard struct {
 }
 
 type matchDraftView struct {
-	URL, Invite, Revision, RoomID, Map, Stage, First, Second, CurrentName string
-	Practice, CanJoin, CanBan, CanPick, CanUndo, Waiting                  bool
-	Reveal, Started, Official, Solo, CanCreate                            bool
-	Turn, Side                                                            int
-	Ready                                                                 [2]bool
-	Picks                                                                 [2]draftCard
-	Maps, Civs                                                            []draftCard
+	URL, Invite, ParticipantURL, Revision, RoomID, Map, Stage, First, Second, CurrentName string
+	EventName, EventURL                                                                   string
+	Observer, Live                                                                        bool
+	Practice, CanJoin, CanBan, CanPick, CanUndo, Waiting                                  bool
+	Reveal, Started, Official, Solo, CanCreate                                            bool
+	Turn, Side                                                                            int
+	Ready                                                                                 [2]bool
+	Picks                                                                                 [2]draftCard
+	Maps, Civs                                                                            []draftCard
 }
 
 type pendingLineup struct {
@@ -143,13 +158,10 @@ func (a *app) playerLineup(player int64) (pendingLineup, error) {
 
 func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 	var room draftRoom
-	err := q.QueryRow(`SELECT id,COALESCE(match_id,''),host_key,guest_key,solo,version,selected_map FROM draft_rooms
-		WHERE (match_id=? AND ?<>'') OR (id=? AND match_id IS NULL)`, matchID, matchID, roomID).
-		Scan(&room.ID, &room.MatchID, &room.Host, &room.Guest, &room.Solo, &room.Version, &room.Map)
-	if err != nil {
-		return room, err
-	}
-	rows, err := q.Query(`SELECT phase,side,choice FROM draft_moves WHERE room_id=? ORDER BY turn`, room.ID)
+	rows, err := q.Query(`SELECT r.id,COALESCE(r.match_id,''),r.host_key,r.guest_key,r.solo,r.version,r.selected_map,
+		COALESCE(v.phase,''),COALESCE(v.side,0),COALESCE(v.choice,'') FROM draft_rooms r
+		LEFT JOIN draft_moves v ON v.room_id=r.id
+		WHERE (r.match_id=? AND ?<>'') OR (r.id=? AND r.match_id IS NULL) ORDER BY v.turn`, matchID, matchID, roomID)
 	if err != nil {
 		return room, err
 	}
@@ -157,16 +169,23 @@ func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 	for rows.Next() {
 		var phase, name string
 		var side int
-		if err := rows.Scan(&phase, &side, &name); err != nil {
+		if err := rows.Scan(&room.ID, &room.MatchID, &room.Host, &room.Guest, &room.Solo, &room.Version, &room.Map,
+			&phase, &side, &name); err != nil {
 			return room, err
 		}
 		if phase == "ban" {
 			room.Bans = append(room.Bans, name)
-		} else {
+		} else if phase == "civ" {
 			room.Civ[side-1] = name
 		}
 	}
-	return room, rows.Err()
+	if err := rows.Err(); err != nil {
+		return room, err
+	}
+	if room.ID == "" {
+		return room, sql.ErrNoRows
+	}
+	return room, nil
 }
 
 func (room draftRoom) complete() bool {
@@ -243,13 +262,23 @@ func makeMatchDraftView(room draftRoom, side int, canMove bool, m matchState, ca
 }
 
 func (a *app) matchDraft(w http.ResponseWriter, r *http.Request) {
+	a.officialDraft(w, r, false)
+}
+
+func (a *app) observeMatchDraft(w http.ResponseWriter, r *http.Request) {
+	a.officialDraft(w, r, true)
+}
+
+func (a *app) officialDraft(w http.ResponseWriter, r *http.Request, observe bool) {
 	p := a.base(r, "Match draft", "match-draft", false)
-	if p.Account.ID == 0 {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	w.Header().Set("Cache-Control", "no-store")
+	destination := allowedDraftReturn(r.URL.Path)
+	if p.Account.Player == 0 {
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(destination), http.StatusSeeOther)
 		return
 	}
 	if p.Account.MustChange {
-		http.Redirect(w, r, "/password", http.StatusSeeOther)
+		http.Redirect(w, r, "/password?next="+url.QueryEscape(destination), http.StatusSeeOther)
 		return
 	}
 	id := r.PathValue("id")
@@ -267,11 +296,19 @@ func (a *app) matchDraft(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, false, err)
 		return
 	}
-	if !enabled || !m.participant(p.Account.Player) || m.EventStatus == "draft" || m.EventStatus == "registration" {
+	if !enabled || (m.EventStatus != "active" && m.EventStatus != "archived" && m.EventStatus != "completed") {
 		http.NotFound(w, r)
 		return
 	}
-	a.serveDraft(w, r, &p, m, "", nil)
+	if !observe && !m.participant(p.Account.Player) {
+		if r.Method == http.MethodGet {
+			http.Redirect(w, r, "/match/"+url.PathEscape(m.ID)+"/draft", http.StatusSeeOther)
+		} else {
+			http.Error(w, "Only the two captains may submit draft moves.", http.StatusForbidden)
+		}
+		return
+	}
+	a.serveDraft(w, r, &p, m, "", nil, observe)
 }
 
 func (a *app) practiceDraft(w http.ResponseWriter, r *http.Request) {
@@ -322,14 +359,18 @@ func (a *app) practiceKey(w http.ResponseWriter, r *http.Request) []byte {
 func (a *app) practiceRoom(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	p := a.base(r, "Practice draft", "match-draft", false)
-	a.serveDraft(w, r, &p, matchState{}, r.PathValue("id"), a.practiceKey(w, r))
+	a.serveDraft(w, r, &p, matchState{}, r.PathValue("id"), a.practiceKey(w, r), false)
 }
 
-func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matchState, id string, key []byte) {
+func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matchState, id string, key []byte, observe bool) {
 	path := "/draft/" + id
 	if m.ID != "" {
-		path = "/player/match/" + m.ID + "/draft"
+		path = "/player/match/" + url.PathEscape(m.ID) + "/draft"
+		if observe {
+			path = "/match/" + url.PathEscape(m.ID) + "/draft"
+		}
 	}
+	live := r.URL.Query().Get("live") == "1"
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
 		if err := r.ParseForm(); err != nil {
@@ -337,16 +378,18 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 			return
 		}
 		err := a.updateDraftRoom(m.ID, id, p.Account.Player, key, r.Form.Get("action"), r.Form.Get("choice"), r.Form.Get("revision"), r.Form.Get("room"))
-		if err == nil {
+		if err == nil && !live {
 			http.Redirect(w, r, path, http.StatusSeeOther)
 			return
 		}
-		var invalid draftError
-		if !errors.As(err, &invalid) {
-			a.fail(w, r, false, err)
-			return
+		if err != nil {
+			var invalid draftError
+			if !errors.As(err, &invalid) {
+				a.fail(w, r, false, err)
+				return
+			}
+			status, p.Problem = invalid.status, invalid.text
 		}
-		status, p.Problem = invalid.status, invalid.text
 	}
 	room, err := loadDraftRoom(a.db, m.ID, id)
 	if errors.Is(err, sql.ErrNoRows) && m.ID == "" {
@@ -367,11 +410,13 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 	canMove := len(room.Guest) > 0 || room.Solo
 	var cards []draftCard
 	if m.ID != "" {
-		side, canMove = matchDraftSide(m, p.Account.Player), draftMoveOpen(m)
-		cards, err = lineupCards(a.db, m.Event, p.Account.Player)
-		if err != nil {
-			a.fail(w, r, false, err)
-			return
+		if !observe {
+			side, canMove = matchDraftSide(m, p.Account.Player), draftMoveOpen(m)
+			cards, err = lineupCards(a.db, m.Event, p.Account.Player)
+			if err != nil {
+				a.fail(w, r, false, err)
+				return
+			}
 		}
 	} else {
 		for _, name := range budgetCivs {
@@ -380,11 +425,42 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 	}
 	p.MatchDraft = makeMatchDraftView(room, side, canMove, m, cards)
 	p.MatchDraft.URL, p.MatchDraft.Invite = path, path
+	p.MatchDraft.Observer = observe
+	p.MatchDraft.Live = m.EventStatus == "active" || (m.ID == "" && !room.complete())
+	if m.ID != "" {
+		p.MatchDraft.Invite = "/match/" + url.PathEscape(m.ID) + "/draft"
+		p.MatchDraft.EventName, p.MatchDraft.EventURL = m.EventName, "/tournament/"+url.PathEscape(m.Event)
+		if observe && m.participant(p.Account.Player) {
+			p.MatchDraft.ParticipantURL = "/player/match/" + url.PathEscape(m.ID) + "/draft"
+		}
+	}
 	if m.ID == "" && len(room.Guest) == 0 && !room.Solo {
 		p.MatchDraft.Stage = "Waiting for a guest"
 		p.MatchDraft.Waiting = true
 	}
+	if live {
+		a.renderDraftFragment(w, r, *p, status)
+		return
+	}
 	a.render(w, *p, status)
+}
+
+func (a *app) renderDraftFragment(w http.ResponseWriter, r *http.Request, p page, status int) {
+	var out bytes.Buffer
+	if err := a.templates.ExecuteTemplate(&out, "draft-live-panel", p); err != nil {
+		a.fail(w, r, false, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-store")
+	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(out.Bytes()))
+	w.Header().Set("ETag", etag)
+	if r.Method == http.MethodGet && r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.WriteHeader(status)
+	_, _ = out.WriteTo(w)
 }
 
 func matchDraftSide(m matchState, player int64) int {

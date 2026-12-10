@@ -105,6 +105,10 @@ type page struct {
 	PredictionTable                                                   table
 	MatchDraft                                                        matchDraftView
 	PlayerLineup                                                      pendingLineup
+	ArchiveMatches, ActiveMatches, ArchivePage, ArchivePages          int
+	ArchivePrevious, ArchiveNext                                      int
+	ShowArchive                                                       bool
+	DraftReturn                                                       string
 }
 
 func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
@@ -246,6 +250,7 @@ func (a *app) routes() http.Handler {
 	public.HandleFunc("GET /player", a.playerPage)
 	public.HandleFunc("GET /player/match/{id}/draft", a.matchDraft)
 	public.HandleFunc("POST /player/match/{id}/draft", a.matchDraft)
+	public.HandleFunc("GET /match/{id}/draft", a.observeMatchDraft)
 	public.HandleFunc("POST /player/match/{id}", a.playerMatch)
 	public.HandleFunc("POST /telegram", a.telegram)
 	admin.HandleFunc("GET /{$}", a.requireAdmin(a.adminHome))
@@ -351,6 +356,9 @@ func (a *app) requireAdmin(next func(http.ResponseWriter, *http.Request, account
 
 func (a *app) loginPage(w http.ResponseWriter, r *http.Request, admin bool, problem string) {
 	p := a.base(r, "Sign in", "login", admin)
+	if !admin {
+		p.DraftReturn = allowedDraftReturn(r.FormValue("next"))
+	}
 	p.Problem = problem
 	status := http.StatusOK
 	if problem != "" {
@@ -366,9 +374,15 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
 	}
 	user, password := strings.TrimSpace(r.Form.Get("user")), r.Form.Get("password")
 	role, landing, prefix := "player", "/player", ""
+	destination := ""
 	if admin {
 		role, prefix = "admin", a.adminPrefix()
 		landing = prefix + "/"
+	} else {
+		destination = allowedDraftReturn(r.Form.Get("next"))
+		if destination != "" {
+			landing = destination
+		}
 	}
 	const failure = "The username or password could not be verified."
 	loginAddress := a.clientAddress(r)
@@ -406,6 +420,9 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
 	}
 	if force {
 		landing = prefix + "/password"
+		if destination != "" {
+			landing += "?next=" + url.QueryEscape(destination)
+		}
 	}
 	http.Redirect(w, r, landing, 303)
 }
@@ -438,8 +455,15 @@ func (a *app) logout(w http.ResponseWriter, r *http.Request, admin bool) {
 
 func (a *app) password(w http.ResponseWriter, r *http.Request, admin bool) {
 	p := a.base(r, "Change password", "password", admin)
+	if !admin {
+		p.DraftReturn = allowedDraftReturn(r.URL.Query().Get("next"))
+	}
 	if p.Account.ID == 0 {
-		http.Redirect(w, r, p.Prefix+"/login", 303)
+		landing := p.Prefix + "/login"
+		if p.DraftReturn != "" {
+			landing += "?next=" + url.QueryEscape(p.DraftReturn)
+		}
+		http.Redirect(w, r, landing, 303)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -449,6 +473,9 @@ func (a *app) password(w http.ResponseWriter, r *http.Request, admin bool) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", 400)
 		return
+	}
+	if !admin {
+		p.DraftReturn = allowedDraftReturn(r.Form.Get("next"))
 	}
 	secret := r.Form.Get("new_password")
 	var hash string
@@ -493,6 +520,8 @@ func (a *app) password(w http.ResponseWriter, r *http.Request, admin bool) {
 	back := "/player"
 	if admin {
 		back = p.Prefix + "/"
+	} else if p.DraftReturn != "" {
+		back = p.DraftReturn
 	}
 	redirect(w, r, back, "Password updated")
 }
