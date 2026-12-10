@@ -1,6 +1,9 @@
 {{define "format-options"}}<option {{if eq . "BO1"}}selected{{end}}>BO1</option><option {{if eq . "BO3"}}selected{{end}}>BO3</option><option {{if eq . "BO5"}}selected{{end}}>BO5</option><option {{if eq . "BO7"}}selected{{end}}>BO7</option>{{end}}
 
 {{define "admin-tournaments"}}
+<nav class="hub-tabs" aria-label="{{tr .Lang "Manage tournaments"}}">
+  <a href="#create-tournament">{{tr .Lang "Create a tournament"}}</a><a href="#manage-event">{{tr .Lang "Active and upcoming tournaments"}}</a><a href="#registration">{{tr .Lang "Registration"}}</a>
+</nav>
 <section class="panel admin-builder" id="create-tournament">
   <div class="admin-card-head">
     <div>
@@ -11,19 +14,27 @@
   <form method="post" action="{{.Prefix}}/tournaments" class="fields">
     <div class="admin-form-grid">
       <label>{{tr $.Lang "Tournament name"}}<input name="name" value="{{.EventName}}" minlength="3" maxlength="100" required placeholder="e.g. Winter Cup - League A"></label>
-      <label>{{tr $.Lang "Type"}}<select name="kind"><option value="league" {{if eq .EventKind "league"}}selected{{end}}>{{tr $.Lang "League"}}</option><option value="knockout" {{if eq .EventKind "knockout"}}selected{{end}}>{{tr $.Lang "Knockout"}}</option><option value="world cup" {{if eq .EventKind "world cup"}}selected{{end}}>{{tr $.Lang "World Cup"}}</option></select></label>
-      <label>{{tr $.Lang "Group format"}}<select name="format">{{template "format-options" .GroupFormat}}</select></label>
-      <label>{{tr $.Lang "Playoff format"}}<select name="playoff">{{template "format-options" .PlayoffFormat}}</select></label>
-      <label>{{tr .Lang "Grand final format"}}<select name="final"><option value="">{{tr .Lang "Use playoff format"}}</option>{{template "format-options" .FinalFormat}}</select></label>
-      <label>{{tr $.Lang "Players per group"}}<input type="number" name="group_size" value="{{.GroupSize}}" min="2" max="16" required></label>
+      <label>{{tr $.Lang "Type"}}<select name="kind" data-event-kind><option value="league" {{if eq .EventKind "league"}}selected{{end}}>{{tr $.Lang "League"}}</option><option value="knockout" {{if eq .EventKind "knockout"}}selected{{end}}>{{tr $.Lang "Knockout"}}</option><option value="world cup" {{if eq .EventKind "world cup"}}selected{{end}}>{{tr $.Lang "World Cup"}}</option><option value="custom" {{if eq .EventKind "custom"}}selected{{end}}>{{tr $.Lang "Custom event"}}</option></select></label>
+      <label data-bracket-field>{{tr $.Lang "Group format"}}<select name="format">{{template "format-options" .GroupFormat}}</select></label>
+      <label data-bracket-field>{{tr $.Lang "Playoff format"}}<select name="playoff">{{template "format-options" .PlayoffFormat}}</select></label>
+      <label data-bracket-field>{{tr .Lang "Grand final format"}}<select name="final"><option value="">{{tr .Lang "Use playoff format"}}</option>{{template "format-options" .FinalFormat}}</select></label>
+      <label data-bracket-field>{{tr $.Lang "Players per group"}}<input type="number" name="group_size" value="{{.GroupSize}}" min="2" max="16" required></label>
     </div>
+    <p class="muted" data-custom-event{{if ne .EventKind "custom"}} hidden{{end}}>{{tr .Lang "Custom events have registration and a roster, with no automatic fixtures."}}</p>
+    <details class="admin-roster-box" {{if .SelectedMaps}}open{{end}}>
+      <summary>{{tr .Lang "Tournament map pool"}}</summary>
+      <p class="muted">{{tr .Lang "Leave empty to use the full map catalog."}}</p>
+      <div class="tournament-map-grid">
+        {{range .MapCatalog}}{{if .Available}}<label class="checkbox"><input type="checkbox" name="maps" value="{{.Name}}"{{if index $.SelectedMaps .Name}} checked{{end}}> <bdi>{{.Name}}</bdi></label>{{end}}{{end}}
+      </div>
+    </details>
 
     <details class="admin-roster-box" {{if .Selected}}open{{end}} data-roster-picker>
       <summary>
         <span>🛡️ {{tr $.Lang "Choose players now"}}</span>
         <span class="admin-pill" data-roster-count>0</span>
       </summary>
-      <p class="muted">{{tr $.Lang "Leaving the list empty lets you use approved registrations when you start the event."}}</p>
+      <p class="muted">{{tr $.Lang "Selected players are added to the roster. You can also approve registrations before starting."}}</p>
       {{if .SignupCandidates}}<label class="checkbox admin-highlight-check"><input type="checkbox" name="include_general_roster" value="1"> ✨ {{tr .Lang "Include the last approved general roster"}} ({{len .SignupCandidates}})</label>{{end}}
       <div class="admin-roster-tools" data-admin-enhanced hidden>
         <input type="search" data-roster-search placeholder="Filter players by name...">
@@ -38,7 +49,7 @@
     </details>
 
     <div class="actions">
-      <button class="secondary" name="action" value="preview">👁️ {{tr $.Lang "Preview fixtures"}}</button>
+      <button class="secondary" name="action" value="preview" data-fixtures-preview{{if eq .EventKind "custom"}} hidden{{end}}>{{tr $.Lang "Preview fixtures"}}</button>
       <button name="action" value="create">✨ {{tr $.Lang "Create draft"}}</button>
     </div>
   </form>
@@ -51,38 +62,43 @@
   {{end}}
 </section>
 
-<section class="section">
-  <div class="section-head"><h2>🏛️ {{tr $.Lang "Tournaments"}}</h2></div>
-  <div class="event-grid">
-  {{range .Events}}
+<section class="section" id="manage-event">
+  <div class="section-head"><h2>{{tr .Lang "Active and upcoming tournaments"}}</h2></div>
+  {{if .Events}}<nav class="hub-tabs" aria-label="{{tr .Lang "Select tournament"}}">
+    {{range .Events}}<a href="{{$.Prefix}}/tournaments?event={{.ID}}#manage-event"{{if eq .ID $.ManagedEvent.ID}} aria-current="page"{{end}}><bdi>{{.Name}}</bdi> <small>{{tr $.Lang (label .Status)}}</small></a>{{end}}
+  </nav>{{end}}
+  {{with .ManagedEvent}}{{if .ID}}
     <article class="panel event-admin" data-status="{{.Status}}">
-      <div class="meta"><span class="status status-{{.Status}}">{{tr $.Lang (label .Status)}}</span><span class="admin-tag">{{tr $.Lang (label .Kind)}}</span></div>
+      <div class="meta"><span class="status status-{{.Status}}">{{tr $.Lang (label .Status)}}</span><span class="admin-tag">{{if eq .Kind "custom"}}{{tr $.Lang "Custom event"}}{{else}}{{tr $.Lang (label .Kind)}}{{end}}</span></div>
       <h3>{{.Name}}</h3>
-      <p class="muted">⚔️ {{.Matches}} fixtures{{if .Winner}} · 👑 {{.Winner}}{{end}}
+      <p class="muted">{{.Matches}} {{tr $.Lang "fixtures"}} · {{.RosterCount}} {{tr $.Lang "approved players"}}
         {{if .Featured}} · {{tr $.Lang "Featured on home"}}{{end}}{{if .FixturesPublished}} · {{tr $.Lang "Bracket published"}}{{end}}</p>
       {{if .BudgetDraft}}<p class="notice">{{.RosterCount}} {{tr $.Lang "approved players"}} · {{.LineupCount}} {{tr $.Lang "official lineups"}} · BO1</p>{{end}}
       {{if or (eq .Status "draft") (eq .Status "registration") (eq .Status "active")}}
       <form method="post" action="{{$.Prefix}}/tournament/{{.ID}}" class="actions admin-card-actions">
         {{if eq .Status "active"}}
-          {{if or .Matches (not .GroupURL)}}
+          {{if and (ne .Kind "custom") (or .Matches (not .GroupURL))}}
             {{if eq .Kind "world cup"}}<button name="action" value="playoffs" class="secondary compact">{{tr $.Lang "Generate playoffs"}}</button>{{end}}
             <button name="action" value="archive" class="secondary compact btn-danger" data-confirm="Archive this tournament? Its results will become read-only.">{{tr $.Lang "Archive event"}}</button>
           {{end}}
         {{else}}
-          {{if not .BudgetDraft}}<button name="action" value="open_registration" class="secondary compact">{{tr $.Lang "Open registration"}}</button>{{end}}
-          {{if eq .Status "registration"}}<button name="action" value="close_registration" class="secondary compact">{{tr $.Lang "Close registration"}}</button>{{end}}
+          {{if .SignupOpen}}<button name="action" value="close_registration" class="secondary compact">{{tr $.Lang "Close registration"}}</button>
+          {{else if and (not .BudgetDraft) (not .FixturesPublished)}}<button name="action" value="open_registration" class="secondary compact">{{tr $.Lang "Open registration"}}</button>{{end}}
+          {{if ne .Kind "custom"}}
+          {{if and .Editable (not .Matches) (ge .RosterCount 2)}}<button name="action" value="generate_fixtures" class="secondary compact">{{tr $.Lang "Generate draft fixtures"}}</button>{{end}}
           {{if .FixturesPublished}}<button name="action" value="unpublish_bracket" class="secondary compact">{{tr $.Lang "Hide bracket"}}</button>
-          {{else}}<button name="action" value="publish_bracket" class="secondary compact">{{tr $.Lang "Publish bracket"}}</button>{{end}}
-          <button name="action" value="activate" class="compact" data-confirm="Start this tournament and publish its fixtures?">{{tr $.Lang "Start event"}}</button>
-          {{if and .GroupURL (not .Matches)}}<button name="action" value="start_group_event" class="secondary compact">{{tr $.Lang "Start group-only event"}}</button>{{end}}
+          {{else if not .SignupOpen}}<button name="action" value="publish_bracket" class="secondary compact">{{tr $.Lang "Publish bracket"}}</button>{{end}}{{end}}
+          <button name="action" value="activate" class="compact" data-confirm="{{if eq .Kind "custom"}}{{tr $.Lang "Start this event and close its registration?"}}{{else}}{{tr $.Lang "Start this tournament and publish its fixtures?"}}{{end}}">{{tr $.Lang "Start event"}}</button>
+          {{if and (ne .Kind "custom") .GroupURL (not .Matches)}}<button name="action" value="start_group_event" class="secondary compact">{{tr $.Lang "Start group-only event"}}</button>{{end}}
+          {{if .Deletable}}<button name="action" value="delete_draft" class="secondary compact btn-danger" data-confirm="{{tr $.Lang "Delete this unpublished tournament draft?"}}">{{tr $.Lang "Delete draft"}}</button>{{end}}
         {{end}}
       </form>{{end}}
-      {{if and (eq .Status "active") .GroupURL (not .Matches)}}<details>
+      {{if and (eq .Status "active") (or .GroupURL (eq .Kind "custom")) (not .Matches)}}<details>
         <summary>{{tr $.Lang "Publish final placements"}}</summary>
         <form method="post" action="{{$.Prefix}}/tournament/{{.ID}}" class="fields">
-          <label>{{tr $.Lang "Champion"}}<input name="winner" maxlength="160" required></label>
+          <label>{{tr $.Lang "Champion"}}<input name="winner" maxlength="160"{{if ne .Kind "custom"}} required{{end}}></label>
           <label>{{tr $.Lang "Runner-up"}}<input name="runner_up" maxlength="160"></label>
-          <button name="action" value="finish_group_event" class="secondary compact">{{tr $.Lang "Finish group event"}}</button>
+          <button name="action" value="finish_group_event" class="secondary compact">{{if eq .Kind "custom"}}{{tr $.Lang "Finish event"}}{{else}}{{tr $.Lang "Finish group event"}}{{end}}</button>
         </form>
       </details>{{end}}
       <details>
@@ -96,9 +112,33 @@
           {{else}}<button name="action" value="feature" class="secondary compact">{{tr $.Lang "Feature on home"}}</button>{{end}}
         </form>
       </details>
-      {{if or .Featured .BracketVisible (eq .Status "registration")}}<a class="admin-card-link" href="{{joinURL $.PublicURL (printf "/tournament/%s" .ID)}}">↗ {{tr $.Lang "Public view"}}</a>{{end}}
+      <div class="actions">
+        {{if .Matches}}<a class="secondary compact" href="{{$.Prefix}}/matches?event={{.ID}}">{{tr $.Lang "Manage matches"}}</a>{{end}}
+        <a class="secondary compact" href="{{$.Prefix}}/tournaments?event={{.ID}}#registration">{{tr $.Lang "Manage roster"}}</a>
+        {{if or .Featured .BracketVisible .SignupOpen}}<a class="secondary compact" target="_blank" rel="noopener noreferrer" href="{{joinURL $.PublicURL (printf "/tournament/%s" .ID)}}">{{tr $.Lang "Public view"}} ↗</a>{{end}}
+        {{if .GroupURL}}<a class="secondary compact" target="_blank" rel="noopener noreferrer" href="{{.GroupURL}}">{{tr $.Lang "Open event group"}} ↗</a>{{end}}
+      </div>
+      <details class="admin-subdetails"><summary>{{tr $.Lang "Tournament map pool"}}</summary>
+        {{if .Editable}}<form method="post" action="{{$.Prefix}}/tournament/{{.ID}}" class="fields">
+          <div class="tournament-map-grid">{{range .Maps}}<label class="checkbox"><input type="checkbox" name="maps" value="{{.Name}}"{{if .Selected}} checked{{end}}> <bdi>{{.Name}}</bdi></label>{{end}}</div>
+          <button name="action" value="save_maps" class="secondary compact">{{tr $.Lang "Save map pool"}}</button>
+        </form>{{else if .Pool}}<ul class="tournament-map-grid plain-list">{{range .Pool}}<li><bdi>{{.}}</bdi></li>{{end}}</ul>{{else}}<p class="muted">{{tr $.Lang "Full map catalog"}}</p>{{end}}
+      </details>
     </article>
-  {{else}}<p class="muted">No tournaments yet.</p>{{end}}
-  </div>
+  {{else}}<p class="muted">{{tr .Lang "No active or upcoming tournaments."}}</p>{{end}}{{end}}
+  <details class="panel admin-subdetails" id="saved-lineups"{{if or .LineupHistory .LineupQuery}} open{{end}}>
+    <summary>{{tr .Lang "Saved lineups"}}{{if .ManagedEvent.ID}} · <bdi>{{.ManagedEvent.Name}}</bdi>{{end}}</summary>
+    <form method="get" action="{{.Prefix}}/tournaments#saved-lineups" class="match-filters">
+      <input type="hidden" name="event" value="{{.ManagedEvent.ID}}">
+      <label>{{tr .Lang "Player"}}<input type="search" name="lineup_q" value="{{.LineupQuery}}"></label>
+      <label class="checkbox"><input type="checkbox" name="lineup_history" value="1"{{if .LineupHistory}} checked{{end}}> {{tr .Lang "Include historical lineups"}}</label>
+      <button class="secondary compact">{{tr .Lang "Search"}}</button>
+    </form>
+    {{template "tables" .}}
+  </details>
+</section>
+<section class="section" id="registration">
+  <div class="section-head"><h2>{{tr .Lang "Registration"}}</h2></div>
+  {{template "admin-registrations" .}}
 </section>
 {{end}}

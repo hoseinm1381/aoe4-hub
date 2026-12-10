@@ -35,7 +35,7 @@ type event struct {
 	ID, Name, Kind, Status, Starts, Ends, Winner, RunnerUp, Notes string
 	Lang, GroupURL                                                string
 	Matches                                                       int
-	Featured, FixturesPublished                                   bool
+	Featured, FixturesPublished, SignupOpen                       bool
 	BudgetDraft                                                   bool
 	RosterCount, LineupCount                                      int
 }
@@ -47,14 +47,18 @@ type shownMatch struct {
 	ResultMax                                              int
 	ResultForm                                             resultReport
 	Reports                                                []shownReport
+	ResultMaps                                             []string
+	FinishedActive                                         bool
+	CanEditFixture                                         bool
+	BudgetCivs                                             [2][]draftCard
 }
 type shownReport struct {
 	Player, Score string
 	resultReport
 }
 type stageView struct {
-	Name string
-	Rows []shownMatch
+	Name, Lang string
+	Rows       []shownMatch
 }
 
 type page struct {
@@ -68,6 +72,7 @@ type page struct {
 	Event                                                             event
 	Matches                                                           []shownMatch
 	Stages                                                            []stageView
+	PlayedStages                                                      []stageView
 	Standings                                                         []standing
 	Tables                                                            []table
 	Players                                                           []entry
@@ -114,6 +119,11 @@ type page struct {
 	ArchivePrevious, ArchiveNext                                      int
 	ShowArchive                                                       bool
 	DraftReturn, ResultFocus                                          string
+	ManagedEvent                                                      tournamentControl
+	SelectedMaps                                                      map[string]bool
+	MapCatalog                                                        []mapRecord
+	RegistrationScope, LineupQuery, MatchEvent                        string
+	LineupHistory                                                     bool
 }
 
 func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
@@ -174,9 +184,8 @@ func navigation(path, prefix string, admin bool) []navLink {
 	if admin {
 		items = []navLink{
 			{Label: "Overview", Href: "/", Icon: "gamepad-2"}, {Label: "Matches", Href: "/matches", Icon: "swords"},
-			{Label: "Tournaments", Href: "/tournaments", Icon: "trophy"}, {Label: "Registrations", Href: "/registrations", Icon: "clipboard-check"},
+			{Label: "Tournaments", Href: "/tournaments", Icon: "trophy"},
 			{Label: "Players", Href: "/players", Icon: "users"}, {Label: "Catalogs", Href: "/settings", Icon: "settings"},
-			{Label: "Tournament lineups", Href: "/lineups", Icon: "shield"},
 			{Label: "Audit log", Href: "/audit", Icon: "book-open"},
 		}
 	}
@@ -409,7 +418,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
 	var force, legacy bool
 	err := a.db.QueryRow(`SELECT a.id,a.password_hash,a.must_change,a.legacy_pin FROM accounts a LEFT JOIN players p ON a.player_id=p.id
 		WHERE a.role=? AND (a.username=? OR ((a.username=p.name OR a.username LIKE 'player:%') AND p.name_key=?))
-		AND (p.id IS NULL OR lower(p.status) NOT IN ('inactive','banned'))
+		AND (p.id IS NULL OR lower(trim(p.status))<>'banned')
 		ORDER BY a.username=? DESC LIMIT 1`, role, user, nameKey(user), user).Scan(&id, &hash, &force, &legacy)
 	if legacy {
 		password = strings.TrimSpace(password)
@@ -564,7 +573,7 @@ func (a *app) getEvents(all bool) ([]event, error) {
 		(SELECT count(*) FROM matches WHERE tournament_id=t.id),COALESCE(g.value,''),
 		COALESCE(f.value=t.id,0),COALESCE(b.value='1',0),COALESCE(d.value='hekyr',0),
 		(SELECT count(*) FROM registrations WHERE tournament_id=t.id AND decision='approved'),
-		(SELECT count(DISTINCT player_id) FROM civ_picks WHERE tournament_id=t.id)
+		(SELECT count(DISTINCT player_id) FROM civ_picks WHERE tournament_id=t.id),COALESCE(r.value=t.id,0)
 		FROM tournaments t
 		LEFT JOIN settings g ON g.key='event_group:'||t.id
 		LEFT JOIN settings b ON b.key='event_bracket:'||t.id
@@ -584,7 +593,7 @@ func (a *app) getEvents(all bool) ([]event, error) {
 	for rows.Next() {
 		var e event
 		if err := rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Status, &e.Starts, &e.Ends, &e.Winner, &e.RunnerUp, &e.Notes,
-			&e.Matches, &e.GroupURL, &e.Featured, &e.FixturesPublished, &e.BudgetDraft, &e.RosterCount, &e.LineupCount); err != nil {
+			&e.Matches, &e.GroupURL, &e.Featured, &e.FixturesPublished, &e.BudgetDraft, &e.RosterCount, &e.LineupCount, &e.SignupOpen); err != nil {
 			return nil, err
 		}
 		events = append(events, e)
@@ -666,7 +675,7 @@ func (a *app) catalogs(p *page) error {
 	if err != nil {
 		return err
 	}
-	rows, err := a.db.Query("SELECT DISTINCT name FROM maps ORDER BY name")
+	rows, err := a.db.Query("SELECT DISTINCT name FROM maps WHERE lower(trim(status)) IN ('','active') ORDER BY name")
 	if err != nil {
 		return err
 	}

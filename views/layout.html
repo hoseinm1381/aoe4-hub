@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=match-results1">
-{{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=imperial3">{{end}}
+<link rel="stylesheet" href="/static/site.css?v=tournament-control1">
+{{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=tournament-control1">{{end}}
 <script src="/static/site.js?v=imperial3" defer></script>
-{{if .Admin}}<script src="/static/admin.js?v=imperial3" defer></script>{{end}}
+{{if .Admin}}<script src="/static/admin.js?v=tournament-control1" defer></script>{{end}}
 {{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
 {{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=2" defer></script>{{end}}
 </head>
@@ -24,7 +24,7 @@
       <a class="secondary compact language-switch" href="{{.LocaleURL}}" lang="{{if eq .Lang "fa"}}en{{else}}fa{{end}}">{{.LocaleLabel}}</a>
       {{if .Account.ID}}<form method="post" action="{{.Prefix}}/logout"><button class="secondary compact" type="submit">{{tr $.Lang "Sign out"}}</button></form>
       {{else if not .Admin}}<a class="secondary compact player-nav" href="/player">{{template "icon" "user-round"}}<span>{{tr $.Lang "Player dashboard"}}</span></a>{{end}}
-      {{if and .Admin (not .Account.ID)}}<a class="secondary compact" href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{end}}
+      {{if and .Admin (not .Account.ID)}}<a class="secondary compact" target="_blank" rel="noopener noreferrer" href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{end}}
       {{if or (not .Admin) (and .Account.ID (not .Account.MustChange))}}
       <details class="mobile-menu">
         <summary class="secondary compact" aria-label="{{tr .Lang "Open navigation"}}">{{template "icon" "menu"}} {{if .Section}}{{tr .Lang .Section}}{{else}}{{tr $.Lang "Menu"}}{{end}}</summary>
@@ -39,7 +39,7 @@
 </header>
 <div class="app-shell">
 {{if and .Admin .Account.ID (not .Account.MustChange)}}
-  <aside class="admin-rail"><nav aria-label="{{tr .Lang "Administration"}}" class="nav">{{template "navigation-links" .}}</nav><a class="rail-public" href="{{.PublicURL}}">{{template "icon" "gamepad-2"}} {{tr $.Lang "Public hub"}}</a></aside>
+  <aside class="admin-rail"><nav aria-label="{{tr .Lang "Administration"}}" class="nav">{{template "navigation-links" .}}</nav><a class="rail-public" target="_blank" rel="noopener noreferrer" href="{{.PublicURL}}">{{template "icon" "gamepad-2"}} {{tr $.Lang "Public hub"}}</a></aside>
 {{end}}
 <main id="content" class="content">
   {{if .Message}}<p class="notice" role="status">{{tr .Lang .Message}}</p>{{end}}
@@ -63,7 +63,6 @@
     {{else if eq .View "password"}}{{template "password" .}}
     {{else if eq .View "admin-home"}}{{template "admin-home" .}}
     {{else if eq .View "admin-tournaments"}}{{template "admin-tournaments" .}}
-    {{else if eq .View "admin-registrations"}}{{template "admin-registrations" .}}
     {{else if eq .View "admin-players"}}{{template "admin-players" .}}
     {{else if eq .View "player-access"}}{{template "player-access" .}}
     {{else if eq .View "admin-settings"}}{{template "admin-settings" .}}
@@ -71,7 +70,7 @@
   {{end}}
 </main>
 </div>
-<footer class="footer"><div><strong>⚔️ AoE4 Hub</strong>{{if .Admin}}<a href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{else}}
+<footer class="footer"><div><strong>⚔️ AoE4 Hub</strong>{{if .Admin}}<a target="_blank" rel="noopener noreferrer" href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{else}}
 <a href="https://discord.gg/5hRSHesJ">Discord</a><a href="https://t.me/persianaoe4">Telegram</a><a href="https://aoe4world.com/">AoE4 World</a>
 <p class="asset-credit">Age of Empires IV © Microsoft Corporation. AoE4 Hub was created under Microsoft’s <a href="https://www.xbox.com/en-US/developers/rules">Game Content Usage Rules</a> using assets from Age of Empires IV. Microsoft does not endorse or sponsor AoE4 Hub.</p>{{end}}</div></footer>
 </body>
@@ -131,8 +130,10 @@
 {{define "editable-matches"}}
 {{if not .Matches}}<section class="panel"><p class="muted">{{if $.ShowArchive}}{{tr $.Lang "No archived matches."}}{{else if not $.Admin}}{{tr $.Lang "No current matches."}}{{else}}{{tr $.Lang "No matches to show."}}{{end}}</p></section>{{end}}
 <div class="match-list">
+{{$finished := false}}
 {{range .Matches}}
-<article class="panel match-panel" id="match-{{.ID}}" data-result-state="{{.Status}}">
+{{if and .FinishedActive (not $finished)}}<h2 class="match-list-divider">{{tr $.Lang "Finished in active tournaments"}}</h2>{{$finished = true}}{{end}}
+<article class="panel match-panel" id="match-{{.ID}}" data-result-state="{{.Status}}"{{if eq .DisplayStatus "Played"}} data-played{{end}}>
   {{if .OpponentContact}}<a href="{{.OpponentContact}}" rel="noreferrer">{{tr $.Lang "Contact opponent"}} · Telegram</a>{{end}}
   <header><div><small>{{if .EventName}}<bdi>{{.EventName}}</bdi> · {{end}}<bdi>{{.Stage}}</bdi> · <bdi>{{.Format}}</bdi></small><h2>{{if .Player1}}<bdi>{{.Player1}}</bdi>{{else}}TBD{{end}} <span class="vs">vs</span> {{if .Player2}}<bdi>{{.Player2}}</bdi>{{else}}TBD{{end}}</h2></div><span class="status">{{tr $.Lang .DisplayStatus}}</span></header>
   {{if .Scores}}<p class="score">{{tr $.Lang "Score"}} <strong>{{.Scores}}</strong>{{if .Winner}} · {{.Winner}}{{end}}</p>{{else if .Winner}}<p>{{.Winner}}</p>{{end}}
@@ -151,7 +152,7 @@
       {{if .Map}}<span>{{tr $.Lang "Map"}} · <bdi>{{.Map}}</bdi></span>{{end}}
     </p>{{end}}</div>{{end}}
   </section>{{end}}
-  {{if .BudgetDraft}}{{if not $.Admin}}<p><a class="button compact" href="/player/match/{{.ID}}/draft">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a></p>
+  {{if .BudgetDraft}}{{if not $.Admin}}{{if or .DraftReady (not .FinishedActive)}}<p><a class="button compact" href="/player/match/{{.ID}}/draft">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a></p>{{end}}
   {{else if and .CanReport (not .CanReset)}}<form method="post" class="actions" action="{{$.Prefix}}/match/{{.ID}}/draft/reset">
     <button class="secondary compact" data-confirm="{{tr $.Lang "Reset this draft and release its civilization copies?"}}">{{tr $.Lang "Reset match draft"}}</button>
   </form>{{end}}{{end}}
@@ -160,12 +161,17 @@
     <input type="hidden" name="revision" value="{{.ResultRevision}}">
     <button name="action" value="confirm">{{tr $.Lang "Confirm result"}}</button>
   </form>{{end}}
+  {{if .CanEditFixture}}<form action="{{matchURL true $.Prefix .ID}}" method="post" class="inline-fields">
+    <label>{{tr $.Lang "Match format"}}<select name="format">{{template "format-options" .Format}}</select></label>
+    <button class="secondary compact" name="action" value="fixture_format">{{tr $.Lang "Save match format"}}</button>
+  </form>{{end}}
   {{if or .CanEditDetails (and (not $.ShowArchive) .CanReport (or $.Admin (not .BudgetDraft) .DraftReady))}}
   {{$match := .}}
   <details class="match-result-editor"{{if eq $.ResultFocus .ID}} open{{end}}>
     <summary>{{if .CanEditDetails}}{{tr $.Lang "Edit civilizations and map"}}{{else if $.Admin}}{{if eq .Status "settled"}}{{tr $.Lang "Edit result"}}{{else}}{{tr $.Lang "Enter and settle result"}}{{end}}
       {{else if .HasFormScore}}{{tr $.Lang "Edit my report"}}{{else if .Reports}}{{tr $.Lang "Submit my own result"}}{{else}}{{tr $.Lang "Report result"}}{{end}}</summary>
     <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="fields">
+      {{if $.MatchEvent}}<input type="hidden" name="event" value="{{$.MatchEvent}}">{{end}}
       {{if not .CanEditDetails}}
       {{if eq .Format "BO1"}}
       <fieldset class="match-winner"><legend>{{tr $.Lang "Who won?"}}</legend>
@@ -179,11 +185,15 @@
       </div>{{end}}{{end}}
       {{if or $.Admin (not .BudgetDraft)}}
       <div class="inline-fields">
-        <label><bdi>{{.Player1}}</bdi> · {{tr $.Lang "Civilization"}}<select name="civ1"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Civ1}}<option selected>{{.}}</option>{{end}}{{range $.Civs}}{{if ne .Name $match.ResultForm.Civ1}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
-        <label><bdi>{{.Player2}}</bdi> · {{tr $.Lang "Civilization"}}<select name="civ2"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Civ2}}<option selected>{{.}}</option>{{end}}{{range $.Civs}}{{if ne .Name $match.ResultForm.Civ2}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
-        <label>{{tr $.Lang "Map"}}<select name="map"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Map}}<option selected>{{.}}</option>{{end}}{{range $.Maps}}{{if ne . $match.ResultForm.Map}}<option>{{.}}</option>{{end}}{{end}}</select></label>
+        <label><bdi>{{.Player1}}</bdi> · {{tr $.Lang "Civilization"}}<select name="civ1"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Civ1}}<option selected>{{.}}</option>{{end}}
+          {{if .BudgetDraft}}{{range index .BudgetCivs 0}}{{if and .Remaining (ne .Name $match.ResultForm.Civ1)}}<option value="{{.Name}}">{{tr $.Lang .Name}} ({{.Remaining}})</option>{{end}}{{end}}
+          {{else}}{{range $.Civs}}{{if ne .Name $match.ResultForm.Civ1}}<option>{{.Name}}</option>{{end}}{{end}}{{end}}</select></label>
+        <label><bdi>{{.Player2}}</bdi> · {{tr $.Lang "Civilization"}}<select name="civ2"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Civ2}}<option selected>{{.}}</option>{{end}}
+          {{if .BudgetDraft}}{{range index .BudgetCivs 1}}{{if and .Remaining (ne .Name $match.ResultForm.Civ2)}}<option value="{{.Name}}">{{tr $.Lang .Name}} ({{.Remaining}})</option>{{end}}{{end}}
+          {{else}}{{range $.Civs}}{{if ne .Name $match.ResultForm.Civ2}}<option>{{.Name}}</option>{{end}}{{end}}{{end}}</select></label>
+        <label>{{tr $.Lang "Map"}}<select name="map"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Map}}<option selected>{{.}}</option>{{end}}{{with .ResultMaps}}{{range .}}{{if ne . $match.ResultForm.Map}}<option>{{.}}</option>{{end}}{{end}}{{else}}{{range $.Maps}}{{if ne . $match.ResultForm.Map}}<option>{{.}}</option>{{end}}{{end}}{{end}}</select></label>
       </div>
-      {{if and $.Admin .BudgetDraft}}<small class="muted">{{tr $.Lang "These civilizations and map are recorded in the result. Manage draft picks and copies in the draft."}}</small>{{end}}
+      {{if and $.Admin .BudgetDraft}}<small class="muted">{{tr $.Lang "Recorded civilizations use a copy from each player's tournament lineup."}}</small>{{end}}
       {{else}}<small class="muted">{{tr $.Lang "The map and civilizations come from the completed draft."}}</small>{{end}}
       <div class="actions">
         {{if .CanEditDetails}}<button name="action" value="details">{{tr $.Lang "Save result details"}}</button>
@@ -195,6 +205,7 @@
     <button class="secondary compact" type="submit" data-confirm="Publish this prediction poll in the configured Telegram chat?">{{template "icon" "send"}} {{tr $.Lang "Publish Telegram poll"}}</button>
   </form>{{end}}
   {{if and $.Admin .CanReport}}<form action="{{$.Prefix}}/match/{{.ID}}" method="post" class="actions">
+    {{if $.MatchEvent}}<input type="hidden" name="event" value="{{$.MatchEvent}}">{{end}}
     {{if .CanReset}}<button class="secondary compact" name="action" value="reset" data-confirm="{{tr $.Lang "Reopen this result?"}}">{{tr $.Lang "Reopen"}}</button>{{end}}
     <button class="secondary compact" name="action" value="unplayed" data-confirm="{{tr $.Lang "Mark this match unplayed?"}}">{{tr $.Lang "Mark unplayed"}}</button>
   </form>{{end}}

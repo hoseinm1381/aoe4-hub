@@ -92,9 +92,11 @@ func TestMatchConfirmationSettlesExactlyOnce(t *testing.T) {
 func TestCounterReportsAndAdminResultCorrection(t *testing.T) {
 	db := testDatabase(t)
 	if _, err := db.Exec(`INSERT INTO players(id,name,name_key) VALUES(1,'One','one'),(2,'Two','two');
-		INSERT INTO tournaments(id,name,kind,status) VALUES('event','Test tournament','league','active');
+		INSERT INTO tournaments(id,name,kind,status) VALUES('event','Test tournament','league','active'),('budget','Budget test','league','active');
 		INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id)
-		VALUES('match','event','League','BO1','One','Two',1,2),('manual','event','League','BO1','One','Two',1,2);
+		VALUES('match','event','League','BO1','One','Two',1,2),('manual','budget','League','BO1','One','Two',1,2);
+		INSERT INTO civ_picks(player_id,player_name,seed,budget,spent,minimum,count,selection,created,tournament_id)
+		VALUES (1,'One','Seed A',40,20,1,1,'{"English":1}','','budget'),(2,'Two','Seed A',40,20,1,1,'{"French":1}','','budget');
 		INSERT INTO civs(name) VALUES('English'),('French');
 		INSERT INTO maps VALUES('map','Dry Arabia','','');
 		INSERT INTO prediction_polls VALUES('poll','match','One','Two',0.5,0.5,'open');
@@ -151,7 +153,7 @@ func TestCounterReportsAndAdminResultCorrection(t *testing.T) {
 	assertInt(t, db, 1, "SELECT matches_played FROM players WHERE id=1")
 	assertInt(t, db, 950, "SELECT points FROM bettors WHERE id='voter'")
 
-	if _, err := db.Exec("INSERT INTO settings VALUES('budget_draft:event','hekyr')"); err != nil {
+	if _, err := db.Exec("INSERT INTO settings VALUES('budget_draft:budget','hekyr')"); err != nil {
 		t.Fatal(err)
 	}
 	if err := saveResult(db, first, "manual", "report", alice); err == nil {

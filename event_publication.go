@@ -53,6 +53,10 @@ func homeNews(events []event, signup signupTarget, closedSignup string) []hubNew
 			if e.Status == "active" {
 				n.Status = "Active tournament"
 			}
+		case e.Kind == "custom" && e.Status == "active":
+			n.Status, n.Action, n.URL = "Active tournament", "View tournament", link
+		case e.Kind == "custom":
+			n.Status, n.Action, n.URL = "Registration closed", "View tournament", link
 		default:
 			n.Status, n.Detail, n.Action, n.URL = "Registration closed", "Waiting for the draw.", "View tournament", link
 		}
@@ -138,7 +142,7 @@ func saveEventGroup(db *sql.DB, who account, id, raw string) error {
 
 func finishGroupEvent(db *sql.DB, who account, id, winner, runnerUp string) error {
 	winner, runnerUp = strings.TrimSpace(winner), strings.TrimSpace(runnerUp)
-	if winner == "" || len(winner) > 160 || len(runnerUp) > 160 || nameKey(winner) == nameKey(runnerUp) {
+	if len(winner) > 160 || len(runnerUp) > 160 || (runnerUp != "" && (winner == "" || nameKey(winner) == nameKey(runnerUp))) {
 		return errors.New("Enter the champion and an optional, different runner-up.")
 	}
 	tx, err := db.Begin()
@@ -148,7 +152,7 @@ func finishGroupEvent(db *sql.DB, who account, id, winner, runnerUp string) erro
 	defer tx.Rollback()
 	update, err := tx.Exec(`UPDATE tournaments SET status='archived',ends=date('now'),winner=?,runner_up=?
 		WHERE id=? AND status='active' AND NOT EXISTS(SELECT 1 FROM matches WHERE tournament_id=?)
-		AND EXISTS(SELECT 1 FROM settings WHERE key='event_group:'||? AND value<>'')`, winner, runnerUp, id, id, id)
+		AND (kind='custom' OR (?<>'' AND EXISTS(SELECT 1 FROM settings WHERE key='event_group:'||? AND value<>'')))`, winner, runnerUp, id, id, winner, id)
 	if err != nil {
 		return err
 	}

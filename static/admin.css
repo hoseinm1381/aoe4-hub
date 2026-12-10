@@ -238,7 +238,7 @@
 /* ---------- Status Badges & Action Colors ---------- */
 .status-active, .status-Active, .status-approved { background: linear-gradient(135deg, #10b981, #059669); }
 .status-pending, .status-registration { background: linear-gradient(135deg, #f59e0b, #ea580c); }
-.status-rejected, .status-Banned { background: linear-gradient(135deg, #e11d48, #be123c); }
+.status-rejected, .status-removed, .status-Banned { background: linear-gradient(135deg, #e11d48, #be123c); }
 .status-archived, .status-Inactive, .status-draft { background: linear-gradient(135deg, #64748b, #475569); }
 .status-imported { background: linear-gradient(135deg, #6366f1, #2563eb); }
 
@@ -290,3 +290,12 @@
   border-color: var(--teal);
   box-shadow: var(--shadow-hover);
 }
+.tournament-map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 6px 12px;
+  margin-block: 10px;
+}
+.tournament-map-grid label { min-width: 0; }
+.map-catalog-table input, .map-catalog-table select { min-inline-size: 8rem; }
+#create-tournament, #manage-event, #registration, #saved-lineups, #map-catalog { scroll-margin-block-start: 100px; }

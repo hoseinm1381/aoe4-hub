@@ -152,10 +152,10 @@ func TestGeneralRegistrationApprovesNewPlayerWithoutTournamentOrWorldID(t *testi
 	if err := changeSignup(db, admin, "close"); err != nil {
 		t.Fatal(err)
 	}
-	if err := changeRegistration(db, admin, "1", "approved"); err != nil {
+	if err := changeRegistration(db, admin, "1", "approved", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := changeRegistration(db, admin, "2", "rejected"); err != nil {
+	if err := changeRegistration(db, admin, "2", "rejected", ""); err != nil {
 		t.Fatal(err)
 	}
 	assertInt(t, db, 1, "SELECT count(*) FROM players WHERE world_id IS NULL AND status='Active'")

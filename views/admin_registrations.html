@@ -9,10 +9,12 @@
     </div>
     {{if .RegistrationOpen}}
     <form method="post" action="{{.Prefix}}/registrations">
+      <input type="hidden" name="event" value="{{.ManagedEvent.ID}}">
       <button type="submit" name="action" value="close" class="secondary btn-danger">{{tr $.Lang "Close registration"}}</button>
     </form>
     {{end}}
     <form method="post" action="{{.Prefix}}/registrations">
+      <input type="hidden" name="event" value="{{.ManagedEvent.ID}}">
       <button type="submit" class="secondary compact" name="action" value="clear_home_update">{{tr .Lang "Clear registration news"}}</button>
     </form>
   </div>
@@ -20,11 +22,15 @@
   {{if not .RegistrationOpen}}
   <div class="admin-reg-controls">
     <form method="post" action="{{.Prefix}}/registrations" class="inline-fields">
+      <input type="hidden" name="event" value="{{.ManagedEvent.ID}}">
+      <input type="hidden" name="registration_scope" value="general">
       <label>{{tr .Lang "Registration title"}} <input name="name" maxlength="160" placeholder="{{tr .Lang "Upcoming tournament"}}"></label>
       <button type="submit" name="action" value="open_general">✨ {{tr .Lang "Open general registration"}}</button>
     </form>
     {{if or .CanReopenSignup .CanReopenLegacy}}
     <form class="actions" method="post" action="{{.Prefix}}/registrations">
+      <input type="hidden" name="event" value="{{.ManagedEvent.ID}}">
+      <input type="hidden" name="registration_scope" value="general">
       {{if .CanReopenSignup}}<button type="submit" class="secondary compact" name="action" value="reopen_general">{{tr .Lang "Reopen last signup with its roster"}}</button>{{end}}
       {{if .CanReopenLegacy}}<button type="submit" class="secondary compact" name="action" value="reopen_legacy">{{tr .Lang "Reopen legacy registration with its roster"}}</button>{{end}}
     </form>
@@ -33,8 +39,32 @@
   {{end}}
 </section>
 
+{{with .ManagedEvent}}{{if .ID}}<section class="panel">
+  <h3>{{tr $.Lang "Tournament roster"}} · <bdi>{{.Name}}</bdi></h3>
+  {{if .Editable}}<form method="post" action="{{$.Prefix}}/tournament/{{.ID}}" class="inline-fields">
+    <label>{{tr $.Lang "Existing player"}}<select name="player" required><option value="">{{tr $.Lang "Choose a player"}}</option>{{range .Available}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+    <button name="action" value="add_player" class="secondary compact">{{tr $.Lang "Add to roster"}}</button>
+  </form>
+  <details class="admin-subdetails">
+    <summary>{{tr $.Lang "Create and add a new player"}}</summary>
+    <form method="post" action="{{$.Prefix}}/tournament/{{.ID}}" class="fields">
+      <div class="inline-fields"><label>{{tr $.Lang "In-game name"}}<input name="player_name" required maxlength="100"></label>
+      <label>{{tr $.Lang "AoE4 World ID or profile link"}}<input name="world" maxlength="256"></label>
+      <label>{{tr $.Lang "Telegram username or profile link"}}<input name="telegram" maxlength="100"></label></div>
+      <p class="muted">{{tr $.Lang "Set up sign-in for a manually created player from Players."}}</p>
+      <button name="action" value="create_player" class="secondary compact">{{tr $.Lang "Create and add player"}}</button>
+    </form>
+  </details>{{else}}<p class="muted">{{tr $.Lang "The roster is locked once the bracket is public or the event starts."}}</p>{{end}}
+</section>{{end}}{{end}}
+
 <div class="admin-toolbar">
-  <form method="get" class="panel match-filters">
+  <form method="get" action="{{.Prefix}}/tournaments#registration" class="panel match-filters">
+    <input type="hidden" name="event" value="{{.ManagedEvent.ID}}">
+    <label>{{tr .Lang "Roster scope"}}<select name="registration_scope">
+      {{if .ManagedEvent.ID}}<option value="event"{{if eq .RegistrationScope "event"}} selected{{end}}>{{.ManagedEvent.Name}}</option>{{end}}
+      <option value="general"{{if eq .RegistrationScope "general"}} selected{{end}}>{{tr .Lang "General and legacy sign-ups"}}</option>
+      <option value="all"{{if eq .RegistrationScope "all"}} selected{{end}}>{{tr .Lang "All rosters"}}</option>
+    </select></label>
     <label>{{tr .Lang "Player, ID or Telegram"}}<input type="search" name="q" value="{{.Query}}" data-live-card-filter></label>
     <label>{{tr .Lang "Registration status"}}<select name="decision">
       <option value="">{{tr .Lang "All registrations"}}</option>
@@ -42,9 +72,10 @@
       <option value="approved"{{if eq .RegistrationFilter "approved"}} selected{{end}}>{{tr .Lang "Approved"}}</option>
       <option value="rejected"{{if eq .RegistrationFilter "rejected"}} selected{{end}}>{{tr .Lang "Rejected"}}</option>
       <option value="imported"{{if eq .RegistrationFilter "imported"}} selected{{end}}>{{tr .Lang "Imported"}}</option>
+      <option value="removed"{{if eq .RegistrationFilter "removed"}} selected{{end}}>{{tr .Lang "Removed"}}</option>
     </select></label>
     <button type="submit" class="secondary">{{template "icon" "search"}} {{tr .Lang "Filter registrations"}}</button>
-    <a class="secondary compact" href="{{.Prefix}}/registrations.csv?q={{.Query}}&amp;decision={{.RegistrationFilter}}">⬇ {{tr .Lang "Download registration CSV"}}</a>
+    <a class="secondary compact" href="{{.Prefix}}/registrations.csv?event={{.ManagedEvent.ID}}&amp;registration_scope={{.RegistrationScope}}&amp;q={{.Query}}&amp;decision={{.RegistrationFilter}}">⬇ {{tr .Lang "Download registration CSV"}}</a>
   </form>
 </div>
 
@@ -55,11 +86,19 @@
     <h3>{{.Name}}</h3>
     <p class="admin-event-name">{{.Event}}</p>
     <p class="muted">{{if .World}}{{tr $.Lang "AoE4 World ID"}} <bdi>{{.World}}</bdi>{{end}}{{if .Telegram}}{{if .World}} · {{end}}<bdi>{{.Telegram}}</bdi>{{end}}</p>
-    {{if eq .Decision "pending"}}
+    {{if and .Editable (eq .Decision "pending")}}
     <form method="post" action="{{$.Prefix}}/registration/{{.ID}}" class="actions admin-card-actions">
+      <input type="hidden" name="event" value="{{$.ManagedEvent.ID}}"><input type="hidden" name="registration_scope" value="{{$.RegistrationScope}}">
       <button name="action" value="approved" class="btn-approve">✓ {{tr $.Lang "Approve"}}</button>
       <button name="action" value="rejected" class="secondary btn-danger" data-confirm="Reject this registration?">✕ {{tr $.Lang "Reject"}}</button>
     </form>{{end}}
+    {{if and .Editable (eq .Decision "approved")}}<details class="admin-subdetails"><summary>{{tr $.Lang "Remove from roster"}}</summary>
+      <form method="post" action="{{$.Prefix}}/registration/{{.ID}}" class="fields">
+        <input type="hidden" name="event" value="{{$.ManagedEvent.ID}}"><input type="hidden" name="registration_scope" value="{{$.RegistrationScope}}">
+        <label>{{tr $.Lang "Type the registered player’s name to confirm removal."}} <strong><bdi>{{.Name}}</bdi></strong><input name="confirm_name" maxlength="100" required autocomplete="off"></label>
+        <button class="secondary compact btn-danger" name="action" value="removed" data-confirm="{{tr $.Lang "Confirm removing this player from the roster?"}}">{{tr $.Lang "Confirm removal"}}</button>
+      </form>
+    </details>{{end}}
   </article>
 {{else}}<div class="panel empty">{{tr $.Lang "No registrations yet."}}</div>{{end}}
 </div>

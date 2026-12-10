@@ -59,6 +59,7 @@ type matchDraftView struct {
 	Ready                                                                                 [2]bool
 	Picks                                                                                 [2]draftCard
 	Maps, Civs                                                                            []draftCard
+	Outcome                                                                               *resultReport
 }
 
 type pendingLineup struct {
@@ -81,7 +82,7 @@ func budgetDraftEvent(q draftDB, event string) (bool, error) {
 }
 
 func (a *app) matchDraftStatus(view *shownMatch) error {
-	if view.EventStatus != "active" {
+	if view.EventStatus != "active" && !view.CanEditDetails {
 		return nil
 	}
 	var err error
@@ -89,6 +90,7 @@ func (a *app) matchDraftStatus(view *shownMatch) error {
 	if err != nil || !view.BudgetDraft {
 		return err
 	}
+	view.ResultMaps = budgetMaps
 	room, err := loadDraftRoom(a.db, view.ID, "")
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -101,6 +103,10 @@ func (a *app) matchDraftStatus(view *shownMatch) error {
 }
 
 func lineupCards(q draftDB, event string, player int64) ([]draftCard, error) {
+	return lineupCardsExcept(q, event, player, "")
+}
+
+func lineupCardsExcept(q draftDB, event string, player int64, exceptMatch string) ([]draftCard, error) {
 	var raw string
 	err := q.QueryRow(`SELECT selection FROM civ_picks WHERE tournament_id=? AND player_id=? ORDER BY id DESC LIMIT 1`,
 		event, player).Scan(&raw)
@@ -114,9 +120,16 @@ func lineupCards(q draftDB, event string, player int64) ([]draftCard, error) {
 	if err := json.Unmarshal([]byte(raw), &picks); err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(`SELECT v.choice,count(*) FROM draft_moves v
-		JOIN draft_rooms r ON r.id=v.room_id JOIN matches m ON m.id=r.match_id
-		WHERE v.phase='civ' AND v.player_id=? AND m.tournament_id=? GROUP BY v.choice`, player, event)
+	rows, err := q.Query(`WITH used_civs AS (
+		SELECT v.choice FROM draft_moves v JOIN draft_rooms r ON r.id=v.room_id JOIN matches m ON m.id=r.match_id
+		WHERE v.phase='civ' AND v.player_id=?1 AND m.tournament_id=?2 AND m.id<>?3 AND
+		(NOT `+finishedMatchSQL+` OR (m.winner<>'' AND lower(m.winner)<>'unplayed' AND
+		CASE WHEN m.player1_id=?1 THEN m.civ1 ELSE m.civ2 END=''))
+		UNION ALL
+		SELECT CASE WHEN m.player1_id=?1 THEN m.civ1 ELSE m.civ2 END FROM matches m
+		WHERE m.tournament_id=?2 AND m.id<>?3 AND `+finishedMatchSQL+` AND m.winner<>'' AND lower(m.winner)<>'unplayed'
+		AND (m.player1_id=?1 OR m.player2_id=?1))
+		SELECT choice,count(*) FROM used_civs WHERE choice<>'' GROUP BY choice`, player, event, exceptMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -431,6 +444,11 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 	p.MatchDraft.Observer = observe
 	p.MatchDraft.Live = m.EventStatus == "active" || (m.ID == "" && !room.complete())
 	if m.ID != "" {
+		if m.finished() && m.Winner != "" {
+			outcome := m.result()
+			p.MatchDraft.Outcome = &outcome
+			p.MatchDraft.Stage = "Recorded match result"
+		}
 		p.MatchDraft.Invite = "/match/" + url.PathEscape(m.ID) + "/draft"
 		p.MatchDraft.EventName, p.MatchDraft.EventURL = m.EventName, "/tournament/"+url.PathEscape(m.Event)
 		if observe && m.participant(p.Account.Player) {

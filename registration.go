@@ -86,7 +86,7 @@ func reopenLegacyRegistration(db *sql.DB, who account) (int, error) {
 		SELECT p.id,p.name,COALESCE(p.world_id,''),r.telegram,r.kind,r.created,'approved',?
 		FROM registrations r JOIN players p ON p.id=r.player_id
 		WHERE r.id IN (SELECT max(id) FROM registrations WHERE decision='imported' AND player_id IS NOT NULL GROUP BY player_id)
-		AND lower(p.status) NOT IN ('inactive','banned')
+		AND lower(p.status) NOT IN ('inactive','zzz','banned')
 		AND NOT EXISTS (SELECT 1 FROM registrations x WHERE x.signup_window=? AND x.player_id=p.id)`, window, window)
 	if err != nil {
 		return 0, err
@@ -118,7 +118,7 @@ func reopenLegacyRegistration(db *sql.DB, who account) (int, error) {
 func generalRosterCandidates(db *sql.DB) (map[int64]bool, error) {
 	rows, err := db.Query(`SELECT DISTINCT p.id FROM registrations r JOIN players p ON p.id=r.player_id
 		WHERE r.signup_window=(SELECT value FROM settings WHERE key='last_registration_window')
-		AND r.decision='approved' AND lower(p.status) NOT IN ('inactive','banned')`)
+		AND r.decision='approved' AND lower(p.status)<>'banned'`)
 	if err != nil {
 		return nil, err
 	}

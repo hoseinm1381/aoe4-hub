@@ -85,10 +85,26 @@ func (a *app) tournamentHub(w http.ResponseWriter, r *http.Request, id, view str
 			a.fail(w, r, false, err)
 			return
 		}
-	} else if p.Event.ID != "" && p.Event.BracketVisible() {
-		if err := a.loadPublicBracket(&p, r); err != nil {
+	} else if p.Event.ID != "" {
+		var raw string
+		var options eventOptions
+		if err := a.db.QueryRow("SELECT metadata FROM tournaments WHERE id=?", p.Event.ID).Scan(&raw); err != nil {
 			a.fail(w, r, false, err)
 			return
+		}
+		if err := json.Unmarshal([]byte(raw), &options); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
+		p.Maps = options.Maps
+		if p.Event.BudgetDraft {
+			p.Maps = budgetMaps
+		}
+		if p.Event.BracketVisible() {
+			if err := a.loadPublicBracket(&p, r); err != nil {
+				a.fail(w, r, false, err)
+				return
+			}
 		}
 	}
 	a.render(w, p, http.StatusOK)
@@ -119,14 +135,18 @@ func (a *app) loadPublicBracket(p *page, r *http.Request) error {
 		} else if m.Local && p.Event.Kind == "league" && m.Round > 0 {
 			stage = fmt.Sprintf("%s · Round %d", m.Stage, m.Round)
 		}
-		if len(p.Stages) == 0 || p.Stages[len(p.Stages)-1].Name != stage {
-			p.Stages = append(p.Stages, stageView{Name: stage})
+		stages := &p.Stages
+		if m.EventStatus == "active" && m.finished() {
+			stages = &p.PlayedStages
 		}
-		last := len(p.Stages) - 1
+		if len(*stages) == 0 || (*stages)[len(*stages)-1].Name != stage {
+			*stages = append(*stages, stageView{Name: stage, Lang: p.Lang})
+		}
+		last := len(*stages) - 1
 		view := presentMatch(m, account{})
 		view.BudgetDraft = p.Event.BudgetDraft && m.Format == "BO1" && m.First > 0 && m.Second > 0 &&
 			(m.EventStatus == "active" || p.Event.finished())
-		p.Stages[last].Rows = append(p.Stages[last].Rows, view)
+		(*stages)[last].Rows = append((*stages)[last].Rows, view)
 	}
 	return nil
 }
@@ -203,7 +223,15 @@ func (a *app) teamElo(w http.ResponseWriter, r *http.Request) {
 }
 
 func presentMatch(m matchState, who account) shownMatch {
-	item := shownMatch{matchState: m, DisplayStatus: statusLabel(m.Status)}
+	item := shownMatch{matchState: m, DisplayStatus: statusLabel(m.Status), ResultMaps: m.Maps}
+	if m.EventStatus == "active" && m.finished() {
+		item.FinishedActive = true
+		if m.Winner == "Unplayed" {
+			item.DisplayStatus = "Unplayed"
+		} else if m.Score1 > 0 || m.Score2 > 0 {
+			item.DisplayStatus = "Played"
+		}
+	}
 	series, _ := strconv.Atoi(strings.TrimPrefix(m.Format, "BO"))
 	item.ResultMax = series/2 + 1
 	if m.EventStatus == "archived" && m.Status != "settled" && m.Status != "completed" {
@@ -280,7 +308,7 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, false, err)
 			return
 		}
-		if !p.ShowArchive && m.EventStatus == "active" && m.participant(p.Account.Player) {
+		if !p.ShowArchive && m.EventStatus == "active" && !m.finished() && m.participant(p.Account.Player) {
 			opponent := m.First
 			if opponent == p.Account.Player {
 				opponent = m.Second
@@ -305,7 +333,7 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) dashboardMatches(p *page, pageNumber string) ([]matchState, error) {
 	const scope = " WHERE (m.player1_id=? OR m.player2_id=?) AND COALESCE(t.status,'') NOT IN ('draft','registration')"
-	const active = "COALESCE(t.status,'')='active' AND m.status NOT IN ('settled','completed','archived')"
+	const active = "COALESCE(t.status,'')='active'"
 	const pageSize = 20
 	player := p.Account.Player
 	total := 0
@@ -316,7 +344,7 @@ func (a *app) dashboardMatches(p *page, pageNumber string) ([]matchState, error)
 	}
 	p.ArchiveMatches = total - p.ActiveMatches
 	if !p.ShowArchive {
-		return queryMatches(a.db, scope+" AND "+active+" ORDER BY (m.id=?) DESC,t.name,m.round_no,m.rowid LIMIT 100", player, player, p.ResultFocus)
+		return queryMatches(a.db, scope+" AND "+active+" ORDER BY "+finishedMatchSQL+",(m.id=?) DESC,t.name,m.round_no,m.rowid", player, player, p.ResultFocus)
 	}
 	p.ArchivePages = max(1, (p.ArchiveMatches+pageSize-1)/pageSize)
 	current, _ := strconv.Atoi(pageNumber)
@@ -376,7 +404,7 @@ func (a *app) playerMatch(w http.ResponseWriter, r *http.Request) {
 	if err := a.db.QueryRow("SELECT status FROM matches WHERE id=?", id).Scan(&status); err == nil {
 		switch status {
 		case "settled":
-			redirect(w, r, "/player?view=archive", "Result confirmed and recorded.")
+			redirectToResult(w, r, "/player", id, q, "Result confirmed and recorded.")
 			return
 		case "waiting_confirmation":
 			message = "Result reported. Waiting for your opponent."

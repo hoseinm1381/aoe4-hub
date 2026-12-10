@@ -1,4 +1,20 @@
 (() => {
+  const eventKind = document.querySelector('[data-event-kind]');
+  if (eventKind) {
+    const form = eventKind.form;
+    const updateEventKind = () => {
+      const custom = eventKind.value === 'custom';
+      form.querySelector('[data-custom-event]').hidden = !custom;
+      form.querySelector('[data-fixtures-preview]').hidden = custom;
+      form.querySelectorAll('[data-bracket-field]').forEach((field) => {
+        field.hidden = custom;
+        field.querySelector('input, select').disabled = custom;
+      });
+    };
+    eventKind.addEventListener('change', updateEventKind);
+    updateEventKind();
+  }
+
   /* ---------- 1. Tournament Roster Picker Pro ---------- */
   const picker = document.querySelector('[data-roster-picker]');
   if (picker) {

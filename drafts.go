@@ -80,7 +80,7 @@ func draftEligibility(db draftDB, player int64, target signupTarget) (bool, erro
 	var eligible bool
 	err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM registrations r JOIN players p ON p.id=r.player_id
 		WHERE r.player_id=? AND r.decision='approved' AND r.tournament_id IS ? AND r.signup_window=?
-		AND lower(p.status) NOT IN ('inactive','banned'))`, player, blank(target.ID), target.Window).Scan(&eligible)
+		AND lower(trim(p.status))<>'banned')`, player, blank(target.ID), target.Window).Scan(&eligible)
 	return eligible, err
 }
 

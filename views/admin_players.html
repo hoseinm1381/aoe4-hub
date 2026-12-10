@@ -18,11 +18,6 @@
     <form method="post" action="{{$.Prefix}}/player/{{index . 0}}" class="fields">
       <div class="inline-fields">
         <label>{{tr $.Lang "Tournament Elo"}}<input name="elo" type="number" min="0" max="10000" value="{{index . 4}}" required></label>
-        <label>{{tr $.Lang "Status"}}<select name="status">{{if and (ne (index . 5) "Active") (ne (index . 5) "Inactive") (ne (index . 5) "Banned")}}<option selected disabled>{{index . 5}}</option>{{end}}
-          <option value="Active" {{if eq (index . 5) "Active"}}selected{{end}}>{{tr $.Lang "Active"}}</option>
-          <option value="Inactive" {{if eq (index . 5) "Inactive"}}selected{{end}}>{{tr $.Lang "Inactive"}}</option>
-          <option value="Banned" {{if eq (index . 5) "Banned"}}selected{{end}}>{{tr $.Lang "Banned"}}</option>
-        </select></label>
       </div>
       <button class="secondary compact" name="action" value="update">💾 {{tr $.Lang "Save profile"}}</button>
     </form>

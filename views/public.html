@@ -49,7 +49,7 @@
 {{end}}
 
 {{define "event-card"}}<a class="tile" href="/tournament/{{.ID}}">
-<div class="meta"><span class="status">{{tr $.Lang (label .Status)}}</span><span>{{tr $.Lang (label .Kind)}}</span></div>
+<div class="meta"><span class="status">{{tr $.Lang (label .Status)}}</span><span>{{if eq .Kind "custom"}}{{tr $.Lang "Custom event"}}{{else}}{{tr $.Lang (label .Kind)}}{{end}}</span></div>
 <strong>{{.Name}}</strong>
 <span>{{if .Winner}}👑 {{tr $.Lang "Champion"}} · {{.Winner}}{{else}}⚔️ {{.Matches}} {{tr $.Lang "matches"}}{{end}}</span>
 {{if .Starts}}<small>{{.Starts}}{{if .Ends}} to {{.Ends}}{{end}}</small>{{end}}
@@ -62,13 +62,17 @@
 
 {{define "tournament"}}
 <div class="hero-summary">
-<span class="status">{{tr $.Lang (label .Event.Status)}}</span><span>{{tr $.Lang (label .Event.Kind)}}</span>{{if .Event.Starts}}<span>{{.Event.Starts}}{{if .Event.Ends}} to {{.Event.Ends}}{{end}}</span>{{end}}
+<span class="status">{{tr $.Lang (label .Event.Status)}}</span><span>{{if eq .Event.Kind "custom"}}{{tr .Lang "Custom event"}}{{else}}{{tr $.Lang (label .Event.Kind)}}{{end}}</span>{{if .Event.Starts}}<span>{{.Event.Starts}}{{if .Event.Ends}} to {{.Event.Ends}}{{end}}</span>{{end}}
 {{if .Event.Winner}}<strong>👑 {{tr .Lang "Champion"}} · <bdi>{{.Event.Winner}}</bdi></strong>{{end}}
 {{if .Event.RunnerUp}}<span>🥈 {{tr .Lang "Runner-up"}} · <bdi>{{.Event.RunnerUp}}</bdi></span>{{end}}
 {{if .Event.GroupURL}}<a href="{{.Event.GroupURL}}">{{tr .Lang "Open event group"}}</a>{{end}}
+{{if .Event.SignupOpen}}<a href="/register">{{tr .Lang "Register for the next event"}}</a>{{end}}
 </div>
+{{if .Maps}}<details class="panel"><summary>{{tr .Lang "Tournament map pool"}}</summary><p>{{range $i, $map := .Maps}}{{if $i}} · {{end}}<bdi>{{$map}}</bdi>{{end}}</p></details>{{end}}
 {{if and .Event.GroupURL (not .Event.Matches)}}
   {{if not .Event.Winner}}<p class="panel">{{tr .Lang "Follow the event in its group."}}</p>{{end}}
+{{else if eq .Event.Kind "custom"}}
+  {{if not .Event.Winner}}<p class="panel">{{tr .Lang "Custom event"}}</p>{{end}}
 {{else if .Event.BracketVisible}}
 {{if .Standings}}<section class="panel"><h2>🏆 {{tr $.Lang "Standings"}}</h2><div class="table-wrap" tabindex="0" role="region" aria-label="{{tr $.Lang "Standings"}}"><table>
 <thead><tr><th scope="col">{{tr $.Lang "Stage"}}</th><th scope="col">{{tr $.Lang "Player"}}</th><th scope="col">{{tr $.Lang "Wins"}}</th><th scope="col">{{tr $.Lang "Losses"}}</th><th scope="col">{{tr $.Lang "Game difference"}}</th></tr></thead>
@@ -84,12 +88,15 @@
   </select></label>
   <button class="secondary" type="submit">{{tr .Lang "Filter matches"}}</button>
 </form>{{end}}
-<div class="bracket">{{range .Stages}}<section class="panel round"><h3>{{.Name}}</h3>
-{{range .Rows}}<div class="fixture"><div><strong>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}}</strong><span class="vs">vs</span><strong>{{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</strong></div>
-<div><span>{{.Format}} · {{tr $.Lang .DisplayStatus}}</span>{{if .Scores}}<strong>{{.Scores}}</strong>{{else if .Winner}}<strong>{{.Winner}}</strong>{{end}}{{if .BudgetDraft}}<a class="secondary compact" href="/match/{{.ID}}/draft">{{tr $.Lang "Watch draft"}}</a>{{end}}</div></div>{{end}}</section>
-{{else}}<p class="muted">{{tr $.Lang "No matches have been recorded for this tournament."}}</p>{{end}}</div></section>
+{{if .Stages}}<div class="bracket">{{range .Stages}}{{template "bracket-round" .}}{{end}}</div>{{end}}
+{{if .PlayedStages}}<h3>{{tr .Lang "Finished in active tournaments"}}</h3><div class="bracket">{{range .PlayedStages}}{{template "bracket-round" .}}{{end}}</div>{{end}}
+{{if not (or .Stages .PlayedStages)}}<p class="muted">{{tr $.Lang "No matches have been recorded for this tournament."}}</p>{{end}}</section>
 {{else}}<p class="panel">{{tr .Lang "Fixtures have not been published yet."}}</p>{{end}}
 {{end}}
+
+{{define "bracket-round"}}<section class="panel round"><h3>{{.Name}}</h3>
+{{range .Rows}}<div class="fixture"><div><strong>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}}</strong><span class="vs">vs</span><strong>{{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</strong></div>
+<div><span{{if eq .DisplayStatus "Played"}} class="played-fixture-status"{{end}}>{{.Format}} · {{tr $.Lang .DisplayStatus}}</span>{{if .Scores}}<strong>{{.Scores}}</strong>{{else if .Winner}}<strong>{{.Winner}}</strong>{{end}}{{if .BudgetDraft}}<a class="secondary compact" href="/match/{{.ID}}/draft">{{tr $.Lang "Watch draft"}}</a>{{end}}</div></div>{{end}}</section>{{end}}
 
 {{define "register"}}
 <div class="split">

@@ -43,6 +43,13 @@
   {{if and .Official (not .Observer)}}<details class="draft-share"><summary>{{tr $.Lang "Observer link"}}</summary>
     <input aria-label="{{tr $.Lang "Observer link"}}" data-draft-invite value="{{.Invite}}" readonly dir="ltr">
   </details>{{end}}
+  {{if .Outcome}}<section class="notice">
+    <strong>{{tr $.Lang "Recorded match result"}}</strong> · <bdi>{{if eq .Outcome.Winner "Unplayed"}}{{tr $.Lang "Unplayed"}}{{else}}{{.Outcome.Score1}}–{{.Outcome.Score2}} · {{.Outcome.Winner}}{{end}}</bdi>
+    <div>{{if .Outcome.Civ1}}<bdi>{{.First}} · {{tr $.Lang .Outcome.Civ1}}</bdi>{{end}}
+      {{if .Outcome.Civ2}} <bdi>{{.Second}} · {{tr $.Lang .Outcome.Civ2}}</bdi>{{end}}
+      {{if .Outcome.Map}} <bdi>{{tr $.Lang "Map"}} · {{.Outcome.Map}}</bdi>{{end}}</div>
+  </section>{{end}}
+  {{if or (not .Outcome) .Reveal}}
   {{if .CanJoin}}<form method="post" action="{{.URL}}"><button name="action" value="join">{{tr $.Lang "Join as guest"}}</button></form>
   {{else if and .Practice (not .Solo) (eq .Stage "Waiting for a guest")}}<p>{{tr $.Lang "Share this room link with the guest captain."}}</p><input aria-label="{{tr $.Lang "Room link"}}" data-draft-invite value="{{.Invite}}" readonly dir="ltr">
   {{else if .Map}}<p class="draft-selected-map"><span>{{tr $.Lang "Selected map"}}</span><strong><bdi>{{.Map}}</bdi></strong></p>
@@ -60,8 +67,9 @@
       <small>{{if eq .State "Banned"}}× {{else if eq .State "Selected map"}}✓ {{end}}{{if .State}}{{tr $.Lang .State}}{{else if $.MatchDraft.CanBan}}{{tr $.Lang "Ban map"}}{{else}}{{tr $.Lang "In map pool"}}{{end}}</small>
     </button>{{end}}
   {{if .CanBan}}</form>{{else}}</div>{{end}}
+  {{end}}
 </section>
-{{if .Map}}
+{{if and .Map (or (not .Outcome) .Reveal)}}
 <section class="panel">
   <h2>{{tr $.Lang "Civilization picks"}}</h2>
   <div class="draft-reveal">

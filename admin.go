@@ -18,7 +18,7 @@ func (a *app) adminHome(w http.ResponseWriter, r *http.Request, who account) {
 	for _, q := range []struct{ title, path, query string }{
 		{"Results to review", "/matches?filter=review", `SELECT count(*) FROM matches m JOIN tournaments t ON t.id=m.tournament_id
 			WHERE t.status='active' AND m.status IN ('waiting_confirmation','disputed')`},
-		{"Pending registrations", "/registrations", "SELECT count(*) FROM registrations WHERE decision='pending'"},
+		{"Pending registrations", "/tournaments?registration_scope=all&decision=pending#registration", "SELECT count(*) FROM registrations WHERE decision='pending'"},
 		{"Active tournaments", "/tournaments", "SELECT count(*) FROM tournaments WHERE status='active'"},
 		{"Player records", "/players", "SELECT count(*) FROM players"},
 	} {
@@ -44,34 +44,51 @@ func (a *app) adminMatches(w http.ResponseWriter, r *http.Request, who account) 
 	p.BotReady = botErr == nil
 	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	p.ResultFocus = r.URL.Query().Get("result")
+	p.MatchEvent = r.URL.Query().Get("event")
 	p.MatchFilter = r.URL.Query().Get("filter")
 	if p.MatchFilter == "" && p.Query == "review" {
 		p.MatchFilter, p.Query = "review", ""
 	}
-	query := ` WHERE instr(lower(m.id||' '||m.player1||' '||m.player2||' '||m.stage),lower(?))>0`
+	query := ` WHERE instr(lower(m.id||' '||m.player1||' '||m.player2||' '||m.stage),lower(?))>0 AND (?='' OR m.tournament_id=?)`
 	switch p.MatchFilter {
 	case "review":
 		query += " AND t.status='active' AND m.status IN ('waiting_confirmation','disputed')"
 	case "active":
 		query += " AND t.status='active'"
+	case "played":
+		query += " AND t.status='active' AND " + finishedMatchSQL + " AND lower(m.winner)<>'unplayed'"
 	case "unreported":
 		query += " AND t.status='active' AND m.status IN ('pending','active','in_progress') AND m.player1_id IS NOT NULL AND m.player2_id IS NOT NULL"
 	case "archive":
-		query += " AND (t.status IN ('archived','completed') OR m.status='archived')"
+		query += " AND COALESCE(t.status,'') NOT IN ('active','draft','registration')"
 	default:
 		p.MatchFilter = ""
 	}
-	query += " ORDER BY t.status='active' DESC, m.status IN ('waiting_confirmation','disputed') DESC,m.rowid DESC LIMIT 200"
-	matches, err := queryMatches(a.db, query, p.Query)
+	query += " ORDER BY t.status='active' DESC,m.status IN ('waiting_confirmation','disputed') DESC," + finishedMatchSQL + ",m.rowid DESC"
+	if p.MatchEvent == "" {
+		query += " LIMIT 200"
+	}
+	matches, err := queryMatches(a.db, query, p.Query, p.MatchEvent, p.MatchEvent)
 	if err != nil {
 		a.fail(w, r, true, err)
 		return
 	}
+	_, _, fixtureErr := editableRoster(a.db, p.MatchEvent)
 	for _, m := range matches {
 		view := presentMatch(m, who)
+		view.CanEditFixture = fixtureErr == nil && m.Local && m.Status == "pending"
 		if err := a.matchDraftStatus(&view); err != nil {
 			a.fail(w, r, true, err)
 			return
+		}
+		if view.BudgetDraft && (view.CanReport || view.CanEditDetails) {
+			for i, player := range []int64{m.First, m.Second} {
+				view.BudgetCivs[i], err = lineupCardsExcept(a.db, m.Event, player, m.ID)
+				if err != nil {
+					a.fail(w, r, true, err)
+					return
+				}
+			}
 		}
 		p.Matches = append(p.Matches, view)
 	}
@@ -89,10 +106,24 @@ func (a *app) adminMatch(w http.ResponseWriter, r *http.Request, who account) {
 	}
 	id := r.PathValue("id")
 	message := "Match updated."
+	if r.Form.Get("action") == "fixture_format" {
+		eventID, err := changeFixtureFormat(a.db, who, id, r.Form.Get("format"))
+		if err != nil {
+			message = businessError(err)
+		}
+		redirectToResult(w, r, a.adminPrefix()+"/matches", id, url.Values{"event": {eventID}}, message)
+		return
+	}
 	if err := saveResult(a.db, who, id, r.Form.Get("action"), resultFrom(r)); err != nil {
 		message = businessError(err)
 	}
-	redirectToResult(w, r, a.adminPrefix()+"/matches", id, url.Values{"q": {id}, "result": {id}}, message)
+	q := url.Values{"result": {id}}
+	if eventID := r.Form.Get("event"); eventID != "" {
+		q.Set("event", eventID)
+	} else {
+		q.Set("q", id)
+	}
+	redirectToResult(w, r, a.adminPrefix()+"/matches", id, q, message)
 }
 
 func (a *app) tournamentForm(r *http.Request) (page, error) {
@@ -107,7 +138,11 @@ func (a *app) tournamentForm(r *http.Request) (page, error) {
 		return p, err
 	}
 	p.SignupCandidates, err = generalRosterCandidates(a.db)
+	if err != nil {
+		return p, err
+	}
 	p.EventKind, p.GroupFormat, p.PlayoffFormat, p.GroupSize = "league", "BO1", "BO3", "8"
+	err = a.loadTournamentControl(r, &p)
 	return p, err
 }
 
@@ -133,6 +168,10 @@ func (a *app) createTournament(w http.ResponseWriter, r *http.Request, who accou
 	p.EventName = strings.TrimSpace(r.Form.Get("name"))
 	p.EventKind, p.GroupFormat, p.PlayoffFormat, p.GroupSize = r.Form.Get("kind"), r.Form.Get("format"), r.Form.Get("playoff"), r.Form.Get("group_size")
 	p.FinalFormat = r.Form.Get("final")
+	if p.EventKind == "custom" {
+		p.GroupFormat, p.PlayoffFormat, p.FinalFormat, p.GroupSize = "BO1", "BO3", "", "8"
+	}
+	p.SelectedMaps = selectedMapNames(r.Form["maps"])
 	p.Selected = make(map[int64]bool)
 	for _, id := range r.Form["players"] {
 		if n, err := strconv.ParseInt(id, 10, 64); err == nil {
@@ -152,14 +191,21 @@ func (a *app) createTournament(w http.ResponseWriter, r *http.Request, who accou
 	}
 	if len(p.EventName) < 3 || len(p.EventName) > 100 || !validSeries(p.GroupFormat) || !validSeries(p.PlayoffFormat) ||
 		(p.FinalFormat != "" && !validSeries(p.FinalFormat)) ||
-		(p.EventKind != "league" && p.EventKind != "world cup" && p.EventKind != "knockout") || integer(p.GroupSize) < 2 || integer(p.GroupSize) > 16 {
+		(p.EventKind != "league" && p.EventKind != "world cup" && p.EventKind != "knockout" && p.EventKind != "custom") || integer(p.GroupSize) < 2 || integer(p.GroupSize) > 16 {
 		p.Problem = "Enter an event name, a supported format, and a group size between 2 and 16."
 		a.render(w, p, 400)
 		return
 	}
-	metadata := eventOptions{Group: p.GroupFormat, Playoff: p.PlayoffFormat, Final: p.FinalFormat, Size: integer(p.GroupSize)}
-	if len(players) > 0 {
-		plan, err := planMatches(p.EventKind, p.GroupFormat, p.PlayoffFormat, metadata.Size, players)
+	maps, err := validateMapNames(p.MapCatalog, p.SelectedMaps, nil)
+	if err != nil {
+		p.Problem = businessError(err)
+		a.render(w, p, 400)
+		return
+	}
+	metadata := eventOptions{Group: p.GroupFormat, Playoff: p.PlayoffFormat, Final: p.FinalFormat, Size: integer(p.GroupSize), Maps: maps}
+	var plan []plannedMatch
+	if len(players) >= 2 && p.EventKind != "custom" {
+		plan, err = planMatches(p.EventKind, p.GroupFormat, p.PlayoffFormat, metadata.Size, players)
 		if err != nil {
 			p.Problem = businessError(err)
 			a.render(w, p, 400)
@@ -174,31 +220,26 @@ func (a *app) createTournament(w http.ResponseWriter, r *http.Request, who accou
 			a.render(w, p, 200)
 			return
 		}
-		err = a.storeTournament(newToken(9), who, p.EventName, p.EventKind, metadata, plan)
-		if err != nil {
-			a.fail(w, r, true, err)
-			return
-		}
-	} else {
-		if r.Form.Get("action") == "preview" {
-			p.Problem = "Select at least two players to preview fixtures."
-			a.render(w, p, 400)
-			return
-		}
-		if err := a.storeTournament(newToken(9), who, p.EventName, p.EventKind, metadata, nil); err != nil {
-			a.fail(w, r, true, err)
-			return
-		}
+	} else if r.Form.Get("action") == "preview" {
+		p.Problem = "Select at least two players and a bracket format to preview fixtures."
+		a.render(w, p, 400)
+		return
 	}
-	redirect(w, r, p.Prefix+"/tournaments", "Tournament draft created.")
+	id := newToken(9)
+	if err := a.storeTournament(id, who, p.EventName, p.EventKind, metadata, plan, players); err != nil {
+		a.fail(w, r, true, err)
+		return
+	}
+	tournamentRedirect(w, r, p.Prefix, id, "manage-event", "Tournament draft created.")
 }
 
 type eventOptions struct {
 	Group, Playoff, Final string
 	Size                  int
+	Maps                  []string `json:",omitempty"`
 }
 
-func (a *app) storeTournament(id string, who account, name, kind string, options eventOptions, plan []plannedMatch) error {
+func (a *app) storeTournament(id string, who account, name, kind string, options eventOptions, plan []plannedMatch, players []entry) error {
 	tx, err := a.db.Begin()
 	if err != nil {
 		return err
@@ -209,6 +250,11 @@ func (a *app) storeTournament(id string, who account, name, kind string, options
 	}
 	if err = insertPlan(tx, id, plan); err != nil {
 		return err
+	}
+	for _, player := range players {
+		if err := addRosterPlayer(tx, id, player.ID); err != nil {
+			return err
+		}
 	}
 	if err = audit(tx, who.Name, "create_tournament", id, name); err != nil {
 		return err
@@ -229,13 +275,24 @@ func (a *app) tournamentAction(w http.ResponseWriter, r *http.Request, who accou
 		err = saveEventGroup(a.db, who, id, r.Form.Get("group_url"))
 	case "finish_group_event":
 		err = finishGroupEvent(a.db, who, id, r.Form.Get("winner"), r.Form.Get("runner_up"))
+	case "save_maps":
+		err = changeTournamentMaps(a.db, who, id, selectedMapNames(r.Form["maps"]))
+	case "add_player", "create_player":
+		err = changeRoster(a.db, who, id, verb, r.Form)
 	default:
 		err = changeTournament(a.db, who, id, verb)
 	}
 	if err != nil {
 		message = businessError(err)
 	}
-	redirect(w, r, a.adminPrefix()+"/tournaments", message)
+	if err == nil && (verb == "delete_draft" || verb == "archive" || verb == "finish_group_event") {
+		id = ""
+	}
+	section := "manage-event"
+	if verb == "add_player" || verb == "create_player" {
+		section = "registration"
+	}
+	tournamentRedirect(w, r, a.adminPrefix(), id, section, message)
 }
 
 func changeTournament(db *sql.DB, who account, id, verb string) error {
@@ -256,6 +313,10 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 		return err
 	}
 	switch verb {
+	case "delete_draft":
+		if err := deleteTournamentDraft(tx, id, status); err != nil {
+			return err
+		}
 	case "feature":
 		if err := featureEvent(tx, id); err != nil {
 			return err
@@ -278,6 +339,12 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 		if published {
 			return errors.New("Hide the published bracket before reopening registration.")
 		}
+		if signup, err := currentSignup(tx); !errors.Is(err, sql.ErrNoRows) && (err != nil || signup.ID != id) {
+			if err != nil {
+				return err
+			}
+			return errors.New("registration is already open for another roster")
+		}
 		if _, err := tx.Exec("UPDATE tournaments SET status='registration' WHERE id=?", id); err != nil {
 			return err
 		}
@@ -299,7 +366,7 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 				return err
 			}
 		}
-	case "publish_bracket", "activate", "start_group_event":
+	case "generate_fixtures", "publish_bracket", "activate", "start_group_event":
 		if status != "draft" && status != "registration" {
 			return errors.New("Only a draft or registration tournament can publish fixtures or start.")
 		}
@@ -312,12 +379,20 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 				return errors.New("Close registration before publishing the bracket.")
 			}
 		}
-		if verb == "start_group_event" {
+		if verb == "generate_fixtures" {
+			if _, _, err := editableRoster(tx, id); err != nil {
+				return err
+			}
+		}
+		if kind == "custom" && (verb == "publish_bracket" || verb == "generate_fixtures") {
+			return errors.New("Custom events use registration without a generated bracket.")
+		}
+		if verb == "start_group_event" || kind == "custom" {
 			var linked bool
 			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM settings WHERE key='event_group:'||? AND value<>'')", id).Scan(&linked); err != nil {
 				return err
 			}
-			if !linked || matches != 0 {
+			if (kind != "custom" && !linked) || matches != 0 {
 				return errors.New("Group-only events need a group link and an empty bracket.")
 			}
 		} else if matches == 0 {
@@ -340,6 +415,9 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 				return err
 			}
 		}
+		if verb == "generate_fixtures" {
+			break
+		}
 		if err := featureEvent(tx, id); err != nil {
 			return err
 		}
@@ -355,10 +433,12 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 		if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_event' AND value=?", id); err != nil {
 			return err
 		}
-		if budget {
+		if verb != "start_group_event" && kind != "custom" {
 			if err := setEventSetting(tx, "event_bracket:"+id, "1"); err != nil {
 				return err
 			}
+		}
+		if budget {
 			if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_window' AND value='legacy-registration'"); err != nil {
 				return err
 			}
@@ -397,9 +477,9 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 	return tx.Commit()
 }
 
-func approvedRoster(tx *sql.Tx, event string) ([]entry, error) {
-	rows, err := tx.Query(`SELECT p.id,p.name,p.elo FROM players p JOIN registrations r ON r.player_id=p.id
-		WHERE r.tournament_id=? AND r.decision='approved' AND lower(p.status) NOT IN ('inactive','banned') ORDER BY p.elo DESC,p.name`, event)
+func approvedRoster(q draftDB, event string) ([]entry, error) {
+	rows, err := q.Query(`SELECT p.id,p.name,p.elo FROM players p JOIN registrations r ON r.player_id=p.id
+		WHERE r.tournament_id=? AND r.decision='approved' AND lower(p.status)<>'banned' ORDER BY p.elo DESC,p.name`, event)
 	if err != nil {
 		return nil, err
 	}
@@ -502,42 +582,56 @@ func archiveEvent(tx *sql.Tx, event, kind string) error {
 type registrationRow struct {
 	ID                                              int64
 	Name, World, Telegram, Decision, Event, Created string
+	Editable                                        bool
 }
 
 func (a *app) adminRegistrations(w http.ResponseWriter, r *http.Request, who account) {
-	p := a.base(r, "Registrations", "admin-registrations", true)
+	q := r.URL.Query()
+	q.Set("registration_scope", "all")
+	destination := url.URL{Path: a.adminPrefix() + "/tournaments", RawQuery: q.Encode(), Fragment: "registration"}
+	http.Redirect(w, r, destination.String(), http.StatusSeeOther)
+}
+
+const registrationScopeSQL = `(?='all' OR (?='general' AND r.tournament_id IS NULL) OR (?='event' AND r.tournament_id=?))`
+
+func (a *app) loadAdminRegistrations(r *http.Request, p *page) error {
 	p.RegistrationOpen, p.Event = a.openRegistration()
 	p.RegistrationFilter = r.URL.Query().Get("decision")
 	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
+	p.RegistrationScope = r.URL.Query().Get("registration_scope")
+	if p.RegistrationScope != "all" && p.RegistrationScope != "general" {
+		p.RegistrationScope = "general"
+		if p.ManagedEvent.ID != "" {
+			p.RegistrationScope = "event"
+		}
+	}
 	if err := a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM settings WHERE key='last_registration_window'),
 		EXISTS(SELECT 1 FROM registrations WHERE decision='imported' AND player_id IS NOT NULL)`).
 		Scan(&p.CanReopenSignup, &p.CanReopenLegacy); err != nil {
-		a.fail(w, r, true, err)
-		return
+		return err
 	}
 	rows, err := a.db.Query(`SELECT r.id,r.player_name,r.world_id,r.telegram,r.decision,
-		COALESCE(t.name,CASE WHEN r.signup_window<>'' THEN 'General sign-up' ELSE 'Legacy registration' END),r.created
+		COALESCE(t.name,CASE WHEN r.signup_window<>'' THEN 'General sign-up' ELSE 'Legacy registration' END),r.created,
+		(CASE WHEN t.id IS NULL THEN r.signup_window<>'' AND
+			(r.decision='pending' OR r.signup_window=COALESCE((SELECT value FROM settings WHERE key='last_registration_window'),''))
+		ELSE t.status IN ('draft','registration') AND NOT EXISTS(SELECT 1 FROM settings
+			WHERE (key='event_bracket:'||t.id AND value='1') OR key='budget_draft:'||t.id) END)
 		FROM registrations r LEFT JOIN tournaments t ON t.id=r.tournament_id
-		WHERE (?='' OR r.decision=?) AND instr(lower(r.player_name||' '||r.world_id||' '||r.telegram),lower(?))>0
-		ORDER BY r.decision='pending' DESC,r.id DESC LIMIT 300`, p.RegistrationFilter, p.RegistrationFilter, p.Query)
+		WHERE `+registrationScopeSQL+` AND (?='' OR r.decision=?) AND instr(lower(r.player_name||' '||r.world_id||' '||r.telegram),lower(?))>0
+		ORDER BY r.decision='pending' DESC,r.id DESC LIMIT 300`,
+		p.RegistrationScope, p.RegistrationScope, p.RegistrationScope, p.ManagedEvent.ID, p.RegistrationFilter, p.RegistrationFilter, p.Query)
 	if err != nil {
-		a.fail(w, r, true, err)
-		return
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var reg registrationRow
-		if err := rows.Scan(&reg.ID, &reg.Name, &reg.World, &reg.Telegram, &reg.Decision, &reg.Event, &reg.Created); err != nil {
-			a.fail(w, r, true, err)
-			return
+		if err := rows.Scan(&reg.ID, &reg.Name, &reg.World, &reg.Telegram, &reg.Decision, &reg.Event, &reg.Created, &reg.Editable); err != nil {
+			return err
 		}
 		p.Registration = append(p.Registration, reg)
 	}
-	if err := rows.Err(); err != nil {
-		a.fail(w, r, true, err)
-		return
-	}
-	a.render(w, p, 200)
+	return rows.Err()
 }
 
 func (a *app) setSignup(w http.ResponseWriter, r *http.Request, who account) {
@@ -556,7 +650,7 @@ func (a *app) setSignup(w http.ResponseWriter, r *http.Request, who account) {
 	if err != nil {
 		message = businessError(err)
 	}
-	redirect(w, r, a.adminPrefix()+"/registrations", message)
+	tournamentRedirect(w, r, a.adminPrefix(), r.Form.Get("event"), "registration", message)
 }
 
 func changeSignup(db *sql.DB, who account, action string) error {
@@ -620,14 +714,14 @@ func (a *app) registrationAction(w http.ResponseWriter, r *http.Request, who acc
 	}
 	id, action := r.PathValue("id"), r.Form.Get("action")
 	message := "Registration updated."
-	if err := changeRegistration(a.db, who, id, action); err != nil {
+	if err := changeRegistration(a.db, who, id, action, r.Form.Get("confirm_name")); err != nil {
 		message = businessError(err)
 	}
-	redirect(w, r, a.adminPrefix()+"/registrations", message)
+	tournamentRedirect(w, r, a.adminPrefix(), r.Form.Get("event"), "registration", message)
 }
 
-func changeRegistration(db *sql.DB, who account, id, action string) error {
-	if action != "approved" && action != "rejected" {
+func changeRegistration(db *sql.DB, who account, id, action, confirmation string) error {
+	if action != "approved" && action != "rejected" && action != "removed" {
 		return errors.New("unknown registration action")
 	}
 	tx, err := db.Begin()
@@ -635,17 +729,38 @@ func changeRegistration(db *sql.DB, who account, id, action string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var name, world, telegram, status, initialHash string
+	var name, world, telegram, status, initialHash, eventID, window string
 	var player sql.NullInt64
-	err = tx.QueryRow(`SELECT r.player_name,r.world_id,r.telegram,r.decision,r.player_id,r.initial_hash
-		FROM registrations r LEFT JOIN tournaments t ON t.id=r.tournament_id
-		WHERE r.id=? AND (r.signup_window<>'' OR t.status IN ('draft','registration','active'))`, id).
-		Scan(&name, &world, &telegram, &status, &player, &initialHash)
+	err = tx.QueryRow(`SELECT player_name,world_id,telegram,decision,player_id,initial_hash,COALESCE(tournament_id,''),signup_window
+		FROM registrations WHERE id=?`, id).
+		Scan(&name, &world, &telegram, &status, &player, &initialHash, &eventID, &window)
 	if err != nil {
 		return err
 	}
-	if status != "pending" {
+	if status != "pending" && !(status == "approved" && action == "removed") {
 		return errors.New("this registration was already reviewed")
+	}
+	if action == "removed" && (status != "approved" || strings.TrimSpace(confirmation) != name) {
+		return errors.New("Type the registered player’s name to confirm removal.")
+	}
+	var kind string
+	var options eventOptions
+	if eventID != "" {
+		kind, options, err = editableRoster(tx, eventID)
+		if err != nil {
+			return err
+		}
+		if err := seedDraftRoster(tx, eventID); err != nil {
+			return err
+		}
+	} else if action == "removed" || window == "" {
+		var current string
+		if err := tx.QueryRow("SELECT COALESCE((SELECT value FROM settings WHERE key='last_registration_window'),'')").Scan(&current); err != nil {
+			return err
+		}
+		if window == "" || window != current {
+			return errors.New("This registration roster is no longer editable.")
+		}
 	}
 	if action == "approved" && !player.Valid {
 		var current int64
@@ -676,9 +791,9 @@ func changeRegistration(db *sql.DB, who account, id, action string) error {
 		player = sql.NullInt64{Int64: current, Valid: true}
 	}
 	if action == "approved" {
-		res, err := tx.Exec(`UPDATE players SET status='Active', world_id=COALESCE(world_id,?),
+		res, err := tx.Exec(`UPDATE players SET world_id=COALESCE(world_id,?),
 			telegram_handle=CASE WHEN telegram_handle='' THEN ? ELSE telegram_handle END
-			WHERE id=? AND lower(status) NOT IN ('inactive','banned') AND (?='' OR world_id IS NULL OR world_id=?)`,
+			WHERE id=? AND lower(status)<>'banned' AND (?='' OR world_id IS NULL OR world_id=?)`,
 			blank(world), telegram, player, world, world)
 		if err != nil {
 			return err
@@ -690,6 +805,11 @@ func changeRegistration(db *sql.DB, who account, id, action string) error {
 	if _, err = tx.Exec("UPDATE registrations SET decision=?,player_id=?,initial_hash='' WHERE id=?", action, player, id); err != nil {
 		return err
 	}
+	if eventID != "" && action != "rejected" {
+		if err := refreshDraftFixtures(tx, eventID, kind, options); err != nil {
+			return err
+		}
+	}
 	if err = audit(tx, who.Name, "registration_"+action, id, ""); err != nil {
 		return err
 	}
@@ -700,7 +820,7 @@ func (a *app) adminPlayers(w http.ResponseWriter, r *http.Request, who account) 
 	p := a.base(r, "Players", "admin-players", true)
 	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	err := a.appendTable(&p, "Player records", []string{"ID", "Player", "AoE4 World", "Telegram", "Rating", "Status", "Login"},
-		`SELECT p.id,p.name,COALESCE(p.world_id,''),p.telegram_handle,p.elo,p.status,COALESCE(a.username,'')
+		`SELECT p.id,p.name,COALESCE(p.world_id,''),p.telegram_handle,p.elo,CASE WHEN lower(trim(p.status))='zzz' THEN 'Inactive' ELSE p.status END,COALESCE(a.username,'')
 		FROM players p LEFT JOIN accounts a ON a.player_id=p.id WHERE instr(lower(p.name||' '||COALESCE(p.world_id,'')),lower(?))>0 ORDER BY p.name LIMIT 300`, p.Query)
 	if err != nil {
 		a.fail(w, r, true, err)
@@ -742,11 +862,10 @@ func (a *app) playerAction(w http.ResponseWriter, r *http.Request, who account) 
 		a.render(w, p, 200)
 		return
 	case "update":
-		status := r.Form.Get("status")
 		rating, err := strconv.Atoi(r.Form.Get("elo"))
-		if err != nil || rating < 0 || rating > 10000 || (status != "Active" && status != "Inactive" && status != "Banned") {
-			message = "Enter a valid status and rating."
-		} else if err := updatePlayer(a.db, who, id, rating, status); err != nil {
+		if err != nil || rating < 0 || rating > 10000 {
+			message = "Enter a rating between 0 and 10000."
+		} else if err := updatePlayerRating(a.db, who, id, rating); err != nil {
 			message = businessError(err)
 		}
 	default:
@@ -755,25 +874,20 @@ func (a *app) playerAction(w http.ResponseWriter, r *http.Request, who account) 
 	redirect(w, r, a.adminPrefix()+"/players", message)
 }
 
-func updatePlayer(db *sql.DB, who account, id string, rating int, status string) error {
+func updatePlayerRating(db *sql.DB, who account, id string, rating int) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.Exec("UPDATE players SET elo=?,status=? WHERE id=?", rating, status, id)
+	result, err := tx.Exec("UPDATE players SET elo=? WHERE id=?", rating, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := result.RowsAffected(); n != 1 {
 		return sql.ErrNoRows
 	}
-	if status != "Active" {
-		if _, err := tx.Exec("DELETE FROM sessions WHERE account_id=(SELECT id FROM accounts WHERE player_id=?)", id); err != nil {
-			return err
-		}
-	}
-	if err := audit(tx, who.Name, "update_player", id, fmt.Sprintf("Rating %d, %s", rating, status)); err != nil {
+	if err := audit(tx, who.Name, "update_player", id, fmt.Sprintf("Rating %d", rating)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -798,14 +912,17 @@ func (a *app) adminSettings(w http.ResponseWriter, r *http.Request, who account)
 		a.fail(w, r, true, err)
 		return
 	}
+	p.MapCatalog, err = listMapCatalog(a.db)
+	if err != nil {
+		a.fail(w, r, true, err)
+		return
+	}
 	for _, t := range []struct {
 		title   string
 		columns []string
 		query   string
 	}{
-		{"Map catalog", []string{"ID", "Map", "Category", "Status"}, "SELECT id,name,kind,status FROM maps ORDER BY name"},
 		{"Prediction polls", []string{"Match", "Player 1", "Player 2", "Status"}, "SELECT COALESCE(match_id,''),player1,player2,status FROM prediction_polls ORDER BY rowid DESC LIMIT 60"},
-		{"Saved lineups", []string{"Player", "Seed", "Spent", "Count", "Date"}, "SELECT player_name,seed,spent,count,created FROM civ_picks ORDER BY id DESC LIMIT 60"},
 	} {
 		if err := a.appendTable(&p, t.title, t.columns, t.query); err != nil {
 			a.fail(w, r, true, err)
@@ -831,6 +948,11 @@ func (a *app) updateSettings(w http.ResponseWriter, r *http.Request, who account
 	if err != nil {
 		msg = businessError(err)
 	}
+	if kind == "map" || kind == "edit_map" {
+		destination := url.URL{Path: a.adminPrefix() + "/settings", RawQuery: url.Values{"message": {msg}}.Encode(), Fragment: "map-catalog"}
+		http.Redirect(w, r, destination.String(), http.StatusSeeOther)
+		return
+	}
 	redirect(w, r, a.adminPrefix()+"/settings", msg)
 }
 
@@ -855,13 +977,8 @@ func changeCatalog(db *sql.DB, who account, r *http.Request, kind, name string) 
 		if err != nil {
 			return err
 		}
-	case "map":
-		id, category, status := strings.TrimSpace(r.Form.Get("id")), r.Form.Get("category"), r.Form.Get("status")
-		if id == "" || len(id) > 40 || (category != "Land" && category != "Water" && category != "Hybrid") || (status != "active" && status != "inactive") {
-			return errors.New("enter a map ID and select a valid category and status")
-		}
-		_, err = tx.Exec(`INSERT INTO maps VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,status=excluded.status`, id, name, category, status)
-		if err != nil {
+	case "map", "edit_map":
+		if err := saveMapRecord(tx, r.Form, name, kind); err != nil {
 			return err
 		}
 	default:

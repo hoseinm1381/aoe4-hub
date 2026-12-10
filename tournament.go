@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,16 +38,29 @@ type matchState struct {
 	First, Second, Reporter                                    int64
 	Score1, Score2, Shift1, Shift2, Side, Round                int
 	Local                                                      bool
+	Maps                                                       []string
 }
+
+const finishedMatchSQL = "m.status IN ('settled','completed','archived')"
 
 const matchQuery = `SELECT m.id,COALESCE(m.tournament_id,''),m.stage,m.format,m.player1,m.player2,m.status,m.winner,
 	COALESCE(m.next_match,''),m.proposal,COALESCE(t.status,''),COALESCE(m.player1_id,0),COALESCE(m.player2_id,0),COALESCE(m.reported_by,0),
-	m.score1,m.score2,m.shift1,m.shift2,COALESCE(m.next_side,0),m.round_no,m.created_here,COALESCE(t.name,''),m.civ1,m.civ2,m.map_name FROM matches m LEFT JOIN tournaments t ON t.id=m.tournament_id`
+	m.score1,m.score2,m.shift1,m.shift2,COALESCE(m.next_side,0),m.round_no,m.created_here,COALESCE(t.name,''),m.civ1,m.civ2,m.map_name,
+	CASE WHEN json_valid(t.metadata) THEN coalesce(json_extract(t.metadata,'$.Maps'),'[]') ELSE '[]' END
+	FROM matches m LEFT JOIN tournaments t ON t.id=m.tournament_id`
 
 func (m *matchState) scan(row interface{ Scan(...any) error }) error {
-	return row.Scan(&m.ID, &m.Event, &m.Stage, &m.Format, &m.Player1, &m.Player2, &m.Status, &m.Winner, &m.Next, &m.Proposal, &m.EventStatus,
+	var maps string
+	if err := row.Scan(&m.ID, &m.Event, &m.Stage, &m.Format, &m.Player1, &m.Player2, &m.Status, &m.Winner, &m.Next, &m.Proposal, &m.EventStatus,
 		&m.First, &m.Second, &m.Reporter, &m.Score1, &m.Score2, &m.Shift1, &m.Shift2, &m.Side, &m.Round, &m.Local, &m.EventName,
-		&m.Civ1, &m.Civ2, &m.Map)
+		&m.Civ1, &m.Civ2, &m.Map, &maps); err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(maps), &m.Maps)
+}
+
+func (m matchState) finished() bool {
+	return m.Status == "settled" || m.Status == "completed" || m.Status == "archived"
 }
 
 func (m matchState) mutable() bool {
@@ -128,7 +142,7 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 				return errors.New("Complete the match draft before reporting the result.")
 			}
 			report.Civ1, report.Civ2, report.Map = room.Civ[0], room.Civ[1], room.Map
-		} else if err := checkResultCatalog(tx, report); err != nil {
+		} else if err := checkMatchResult(tx, m, resultReport{}, report); err != nil {
 			return err
 		}
 		detail = jsonText(report)
@@ -137,13 +151,26 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 		if !admin || !m.archivedResult() {
 			return errors.New("this match cannot be updated")
 		}
-		if err := checkResultChanges(tx, m.result(), report); err != nil {
+		budget, err := budgetDraftEnabled(tx, m)
+		if err != nil {
+			return err
+		}
+		if budget {
+			m.Maps = budgetMaps
+			if err := checkBudgetResultCivs(tx, m, report); err != nil {
+				return err
+			}
+		}
+		if err := checkMatchResult(tx, m, m.result(), report); err != nil {
 			return err
 		}
 		detail = jsonText(struct{ Before, After [3]string }{
 			[3]string{m.Civ1, m.Civ2, m.Map}, [3]string{report.Civ1, report.Civ2, report.Map},
 		})
 		_, err = tx.Exec("UPDATE matches SET civ1=?,civ2=?,map_name=? WHERE id=?", report.Civ1, report.Civ2, report.Map, m.ID)
+		if err != nil {
+			return err
+		}
 	case "confirm", "dispute":
 		if m.Status != "waiting_confirmation" && !(admin && m.Status == "disputed") {
 			return errors.New("there is no pending result to review")
@@ -173,6 +200,17 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 			return errors.New("an administrator must resolve this match")
 		}
 		if m.Status == "settled" {
+			if action == "reset" {
+				enabled, err := budgetDraftEnabled(tx, m)
+				if err != nil {
+					return err
+				}
+				if enabled {
+					if err := checkBudgetResultCivs(tx, m, resultReport{}); err != nil {
+						return err
+					}
+				}
+			}
 			if err := reverseSettlement(tx, m); err != nil {
 				return err
 			}
@@ -241,7 +279,17 @@ func agreedResult(first, second resultReport) (resultReport, bool) {
 
 func saveAdminResult(tx *sql.Tx, m matchState, report resultReport) error {
 	before := m.result()
-	if err := checkResultChanges(tx, before, report); err != nil {
+	budget, err := budgetDraftEnabled(tx, m)
+	if err != nil {
+		return err
+	}
+	if budget {
+		m.Maps = budgetMaps
+		if err := checkBudgetResultCivs(tx, m, report); err != nil {
+			return err
+		}
+	}
+	if err := checkMatchResult(tx, m, before, report); err != nil {
 		return err
 	}
 	if m.Status == "settled" {
@@ -261,7 +309,40 @@ func resultRevision(proposal string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(proposal)))
 }
 
-func checkResultChanges(tx *sql.Tx, before, after resultReport) error {
+func checkBudgetResultCivs(tx *sql.Tx, m matchState, report resultReport) error {
+	if report.Civ1 == "" || report.Civ2 == "" {
+		room, err := loadDraftRoom(tx, m.ID, "")
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if report.Civ1 == "" {
+			report.Civ1 = room.Civ[0]
+		}
+		if report.Civ2 == "" {
+			report.Civ2 = room.Civ[1]
+		}
+	}
+	for _, pick := range []struct {
+		player        int64
+		name, current string
+	}{{m.First, report.Civ1, m.Civ1}, {m.Second, report.Civ2, m.Civ2}} {
+		if pick.name == "" || (m.finished() && pick.name == pick.current) {
+			continue
+		}
+		cards, err := lineupCardsExcept(tx, m.Event, pick.player, m.ID)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(cards, func(card draftCard) bool {
+			return card.Name == pick.name && card.Remaining > 0
+		}) {
+			return errors.New("Choose a civilization with a copy available in that player's tournament lineup.")
+		}
+	}
+	return nil
+}
+
+func checkMatchResult(tx *sql.Tx, m matchState, before, after resultReport) error {
 	if after.Civ1 == before.Civ1 {
 		after.Civ1 = ""
 	}
@@ -269,6 +350,12 @@ func checkResultChanges(tx *sql.Tx, before, after resultReport) error {
 		after.Civ2 = ""
 	}
 	if after.Map == before.Map {
+		after.Map = ""
+	}
+	if len(m.Maps) > 0 && after.Map != "" {
+		if !slices.Contains(m.Maps, after.Map) {
+			return errors.New("Choose a map from this tournament's pool.")
+		}
 		after.Map = ""
 	}
 	return checkResultCatalog(tx, after)
@@ -289,7 +376,7 @@ func checkResultCatalog(tx *sql.Tx, r resultReport) error {
 	}
 	if r.Map != "" {
 		var exists bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM maps WHERE name=?)", r.Map).Scan(&exists); err != nil {
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM maps WHERE name=? AND lower(trim(status)) IN ('','active'))", r.Map).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
@@ -380,7 +467,7 @@ func reverseSettlement(tx *sql.Tx, m matchState) error {
 }
 
 func roster(db *sql.DB) ([]entry, error) {
-	rows, err := db.Query("SELECT id,name,elo FROM players WHERE lower(status) NOT IN ('inactive','banned') ORDER BY elo DESC,name")
+	rows, err := db.Query("SELECT id,name,elo FROM players WHERE lower(status)<>'banned' ORDER BY elo DESC,name")
 	if err != nil {
 		return nil, err
 	}

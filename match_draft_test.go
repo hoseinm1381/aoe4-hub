@@ -103,6 +103,26 @@ func TestBudgetDraftTracksInventoryAcrossMatches(t *testing.T) {
 	if err := resetMatchDraft(db, "first", "admin"); err == nil {
 		t.Fatal("a settled match draft could release used copies")
 	}
+	if _, err := db.Exec("INSERT INTO civs(name) VALUES('English'),('French')"); err != nil {
+		t.Fatal(err)
+	}
+	admin := account{Name: "Admin", Role: "admin"}
+	if err := saveResult(db, admin, "first", "report", resultReport{
+		Score2: 1, Civ1: "French", Civ2: "English", Map: complete.Map,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cards, err := lineupCards(db, "budget", 1)
+	if err != nil || len(cards) != 2 || cards[0].Name != "English" || cards[0].Remaining != 1 ||
+		cards[1].Name != "French" || cards[1].Remaining != 8 {
+		t.Fatalf("admin correction did not transfer the used copy: %#v %v", cards, err)
+	}
+	if err := move("second", 1, "pick", "English"); err != nil {
+		t.Fatal("the released copy could not be drafted", err)
+	}
+	if err := saveResult(db, admin, "first", "reset", resultReport{}); err == nil {
+		t.Fatal("reopening restored a draft reservation for a copy already used in another match")
+	}
 }
 
 func roomHasBan(r draftRoom, name string) bool {
@@ -213,6 +233,7 @@ func TestDashboardSeparatesAndPaginatesArchive(t *testing.T) {
 		('current','current','League A','BO1','One','Two',1,2,'pending'),
 		('complete','current','League A','BO1','One','Two',1,2,'settled'),
 		('hidden','unpublished','League A','BO1','One','Two',1,2,'pending');
+		UPDATE matches SET score1=1,winner='One' WHERE id='complete';
 		WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<22)
 		INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id,status)
 		SELECT 'old-'||n,'past','League A','BO1','One','Two',1,2,'archived' FROM seq;`); err != nil {
@@ -221,13 +242,14 @@ func TestDashboardSeparatesAndPaginatesArchive(t *testing.T) {
 	a := &app{db: db}
 	p := page{Account: account{Player: 1}}
 	items, err := a.dashboardMatches(&p, "")
-	if err != nil || len(items) != 1 || items[0].ID != "current" || p.ArchiveMatches != 23 {
+	if err != nil || len(items) != 2 || items[0].ID != "current" || items[1].ID != "complete" || p.ArchiveMatches != 22 ||
+		presentMatch(items[1], p.Account).DisplayStatus != "Played" {
 		t.Fatalf("unexpected current matches or totals: %v %v", items, err)
 	}
 	p.ShowArchive = true
 	items, err = a.dashboardMatches(&p, "999")
-	if err != nil || len(items) != 3 || p.ArchivePage != 2 || p.ArchivePrevious != 1 || p.ArchiveNext != 0 ||
-		items[len(items)-1].ID != "complete" {
+	if err != nil || len(items) != 2 || p.ArchivePage != 2 || p.ArchivePrevious != 1 || p.ArchiveNext != 0 ||
+		items[len(items)-1].ID != "old-1" {
 		t.Fatalf("unexpected paginated archive: %v %v", items, err)
 	}
 }
