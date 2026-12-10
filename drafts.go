@@ -106,8 +106,12 @@ func (a *app) buildDraftPage(p *page) error {
 			return err
 		}
 	}
+	var player int64
+	if !p.Account.MustChange {
+		player = p.Account.Player
+	}
 	if err := a.appendTable(p, "Saved lineups", []string{"Player", "Seed", "Coins spent", "Lineup", "Date"},
-		"SELECT player_name,seed,spent,selection,created FROM civ_picks ORDER BY id DESC LIMIT 30"); err != nil {
+		"SELECT player_name,seed,spent,selection,created FROM civ_picks WHERE player_id=? AND player_id>0 ORDER BY id DESC LIMIT 30", player); err != nil {
 		return err
 	}
 	for i := range p.Tables[0].Rows {
@@ -125,7 +129,7 @@ func (a *app) civShop(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Query().Get("lineup") == "latest" && p.Account.Player > 0 && !p.Account.MustChange {
 		var seed, raw string
-		err := a.db.QueryRow("SELECT seed,selection FROM civ_picks WHERE player_id=? ORDER BY id DESC LIMIT 1", p.Account.Player).Scan(&seed, &raw)
+		err := a.db.QueryRow("SELECT seed,selection FROM civ_picks WHERE player_id=? AND count=5 ORDER BY id DESC LIMIT 1", p.Account.Player).Scan(&seed, &raw)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			p.Problem = "You do not have a saved tournament lineup yet."

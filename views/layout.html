@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=tournament-hub1">
+<link rel="stylesheet" href="/static/site.css?v=match-draft1">
 {{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=imperial3">{{end}}
 <script src="/static/site.js?v=imperial3" defer></script>
 {{if .Admin}}<script src="/static/admin.js?v=imperial3" defer></script>{{end}}
 {{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
+{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=1" defer></script>{{end}}
 </head>
-<body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}">
+<body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}{{if eq .View "match-draft"}} draft-page{{end}}">
 <a class="skip" href="#content">{{tr $.Lang "Skip to content"}}</a>
 <header class="header">
   <div class="header-inner">
@@ -50,12 +51,13 @@
     {{else if eq .View "player-ranks"}}{{template "player-ranks" .}}
     {{else if eq .View "player-record"}}{{template "player-record" .}}
     {{else if eq .View "formats"}}{{template "formats" .}}
+    {{else if eq .View "match-draft"}}{{template "match-draft" .}}
     {{else if eq .View "prediction-history"}}{{template "prediction-history" .}}
     {{else if eq .View "tables"}}{{if eq .Title "Tournament lineups"}}{{template "search" .}}{{end}}{{template "tables" .}}
     {{else if eq .View "register"}}{{template "register" .}}
     {{else if eq .View "elo"}}{{template "elo" .}}
     {{else if eq .View "civshop"}}{{template "civshop" .}}
-    {{else if or (eq .View "player") (eq .View "admin-matches")}}{{if .Admin}}{{template "match-filters" .}}{{end}}{{template "editable-matches" .}}
+    {{else if or (eq .View "player") (eq .View "admin-matches")}}{{if .Admin}}{{template "match-filters" .}}{{else}}{{template "player-budget-lineup" .}}{{end}}{{template "editable-matches" .}}
     {{else if eq .View "login"}}{{template "login" .}}
     {{else if eq .View "password"}}{{template "password" .}}
     {{else if eq .View "admin-home"}}{{template "admin-home" .}}
@@ -117,18 +119,22 @@
   <header><div><small>{{.Stage}} · {{.Format}}</small><h2>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}} <span class="vs">vs</span> {{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</h2></div><span class="status">{{tr $.Lang .DisplayStatus}}</span></header>
   {{if .Scores}}<p class="score">{{tr $.Lang "Score"}} <strong>{{.Scores}}</strong>{{if .Winner}} · {{.Winner}}{{end}}</p>{{else if .Winner}}<p>{{.Winner}}</p>{{end}}
   {{if .Proposed}}<p>{{tr $.Lang "Proposed result"}} <strong>{{.Proposed}}</strong></p>{{end}}
+  {{if .BudgetDraft}}{{if not $.Admin}}<p><a class="button compact" href="/player/match/{{.ID}}/draft">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a></p>
+  {{else if .CanReport}}<form method="post" class="actions" action="{{$.Prefix}}/match/{{.ID}}/draft/reset">
+    <button class="secondary compact" data-confirm="{{tr $.Lang "Reset this draft and release its civilization copies?"}}">{{tr $.Lang "Reset match draft"}}</button>
+  </form>{{end}}{{end}}
   {{if .CanReview}}
   <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="actions">
     <button name="action" value="confirm">{{tr $.Lang "Confirm result"}}</button>{{if not $.Admin}}<button class="secondary" name="action" value="dispute">{{tr $.Lang "Dispute"}}</button>{{end}}
   </form>{{end}}
-  {{if .CanReport}}
+  {{if and .CanReport (or (not .BudgetDraft) .DraftReady)}}
   <details><summary>{{if $.Admin}}{{tr $.Lang "Enter and settle result"}}{{else}}{{tr $.Lang "Report result"}}{{end}}</summary>
     <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="fields inline-fields">
       <label>{{.Player1}} {{tr $.Lang "wins"}}<input type="number" min="0" max="4" name="score1" required></label>
       <label>{{.Player2}} {{tr $.Lang "wins"}}<input type="number" min="0" max="4" name="score2" required></label>
-      <label>{{.Player1}} civilization<select name="civ1"><option value="">{{tr $.Lang "Choose civilization"}}</option>{{range $.Civs}}<option>{{.Name}}</option>{{end}}</select></label>
+      {{if not .BudgetDraft}}<label>{{.Player1}} civilization<select name="civ1"><option value="">{{tr $.Lang "Choose civilization"}}</option>{{range $.Civs}}<option>{{.Name}}</option>{{end}}</select></label>
       <label>{{.Player2}} civilization<select name="civ2"><option value="">{{tr $.Lang "Choose civilization"}}</option>{{range $.Civs}}<option>{{.Name}}</option>{{end}}</select></label>
-      <label>{{tr $.Lang "Map"}}<select name="map"><option value="">{{tr $.Lang "Choose map"}}</option>{{range $.Maps}}<option>{{.}}</option>{{end}}</select></label>
+      <label>{{tr $.Lang "Map"}}<select name="map"><option value="">{{tr $.Lang "Choose map"}}</option>{{range $.Maps}}<option>{{.}}</option>{{end}}</select></label>{{end}}
       <button name="action" value="report">{{if $.Admin}}{{tr $.Lang "Settle result"}}{{else}}{{tr $.Lang "Submit for confirmation"}}{{end}}</button>
     </form>
   </details>{{end}}

@@ -49,6 +49,10 @@ Restoration matches the player name and available AoE4 World ID. It skips player
 
 Tournament admins can publish fixtures before starting a tournament, pin an event to the homepage, and set its Telegram or Discord invite link. Registration state controls the homepage signup action. Tournament details and statistics share an event selector. Player records use saved results with identifiable winners and show head-to-head, events and recorded civilization picks.
 
+The BO1 match draft uses the Persian League 3 map pool. In the linked Budget Tournament, players go through four map bans and then independently lock one civilization from each of their approved lineups. A hidden pick reserves a copy; after both picks reveal, the result form uses the drafted map and civilizations automatically. The public `/draft` route offers solo and link-based practice rooms with the same map sequence and no official inventory.
+
+To stage the legacy Budget Tournament, prepare a protected payload from a current workbook with `prepare-budget-league` and the explicit event and withdrawal flags. Run `stage-budget-league` on stdin for a rollback-only preview. Rerun with `-apply` to create the approved roster, lineups, missing accounts and single BO1 round robin in a single transaction. Admins publish or start the draft from Tournaments. Keep workbooks and staged payloads outside Git.
+
 Admin prediction polls use the signed [Apps Script relay](ops/telegram-relay/README.md). Set the bot token and fixed chat ID in Apps Script Script Properties, and set the relay URL, signing secret and separate incoming webhook secret in the protected Go runtime environment. Run the signed connectivity and bot identity checks before coordinating a webhook cutover. Public prediction history shows each participant's choices after voting closes.
 
 The `sync` command refreshes public ranked ratings from AoE4 World. Use `civ-sync -player <AoE4 World ID>` to refresh an individual player's civilization statistics.

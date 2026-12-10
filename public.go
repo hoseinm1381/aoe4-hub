@@ -231,13 +231,23 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/password", 303)
 		return
 	}
-	matches, err := queryMatches(a.db, " WHERE (m.player1_id=? OR m.player2_id=?) ORDER BY t.status='active' DESC,m.rowid DESC LIMIT 100", p.Account.Player, p.Account.Player)
+	var err error
+	p.PlayerLineup, err = a.playerLineup(p.Account.Player)
+	if err != nil {
+		a.fail(w, r, false, err)
+		return
+	}
+	matches, err := queryMatches(a.db, " WHERE (m.player1_id=? OR m.player2_id=?) AND COALESCE(t.status,'') NOT IN ('draft','registration') ORDER BY t.status='active' DESC,m.rowid DESC LIMIT 100", p.Account.Player, p.Account.Player)
 	if err != nil {
 		a.fail(w, r, false, err)
 		return
 	}
 	for _, m := range matches {
 		view := presentMatch(m, p.Account)
+		if err := a.matchDraftStatus(&view); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
 		if m.EventStatus == "active" && m.participant(p.Account.Player) {
 			opponent := m.First
 			if opponent == p.Account.Player {

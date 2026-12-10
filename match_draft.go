@@ -1,0 +1,553 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"math/big"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+)
+
+var budgetMaps = []string{"Dry Arabia", "Continental", "Gorge", "King of the Hill", "Altai", "Holy Island", "Cliffside"}
+var budgetCivs = []string{"Abbasid Dynasty", "Ayyubids", "Byzantines", "Chinese", "Delhi Sultanate", "English", "French",
+	"Golden Horde", "Holy Roman Empire", "House of Lancaster", "Japanese", "Jeanne d'Arc", "Jin Dynasty", "Knights Templar",
+	"Macedonian Dynasty", "Malians", "Mongols", "Order of the Dragon", "Ottomans", "Rus", "Scots", "Sengoku Daimyo",
+	"Tughlaq Dynasty", "Vikings", "Zhu Xi's Legacy"}
+var budgetMapTurns = [...]int{1, 2, 2, 1}
+
+func budgetCivilization(name string) bool { return slices.Contains(budgetCivs, name) }
+
+type draftRoom struct {
+	ID, MatchID, Map string
+	Host, Guest      []byte
+	Solo             bool
+	Version          int
+	Bans             []string
+	Civ              [2]string
+}
+
+type draftCard struct {
+	Name, Flag, State    string
+	Remaining, Purchased int
+}
+
+type matchDraftView struct {
+	URL, Invite, Revision, RoomID, Map, Stage, First, Second, CurrentName string
+	Practice, CanJoin, CanBan, CanPick, CanUndo, Waiting                  bool
+	Reveal, Started, Official, Solo, CanCreate                            bool
+	Turn, Side                                                            int
+	Ready                                                                 [2]bool
+	Picks                                                                 [2]draftCard
+	Maps, Civs                                                            []draftCard
+}
+
+type pendingLineup struct {
+	EventID, Name string
+	Civs          []draftCard
+}
+
+func budgetDraftEnabled(q draftDB, match matchState) (bool, error) {
+	if match.Format != "BO1" || match.First == 0 || match.Second == 0 {
+		return false, nil
+	}
+	return budgetDraftEvent(q, match.Event)
+}
+
+func budgetDraftEvent(q draftDB, event string) (bool, error) {
+	var enabled bool
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM settings WHERE key='budget_draft:'||? AND value='hekyr')`,
+		event).Scan(&enabled)
+	return enabled, err
+}
+
+func (a *app) matchDraftStatus(view *shownMatch) error {
+	if view.EventStatus != "active" {
+		return nil
+	}
+	var err error
+	view.BudgetDraft, err = budgetDraftEnabled(a.db, view.matchState)
+	if err != nil || !view.BudgetDraft {
+		return err
+	}
+	room, err := loadDraftRoom(a.db, view.ID, "")
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	view.DraftReady = room.complete()
+	return err
+}
+
+func lineupCards(q draftDB, event string, player int64) ([]draftCard, error) {
+	var raw string
+	err := q.QueryRow(`SELECT selection FROM civ_picks WHERE tournament_id=? AND player_id=? ORDER BY id DESC LIMIT 1`,
+		event, player).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var picks map[string]int
+	if err := json.Unmarshal([]byte(raw), &picks); err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(`SELECT v.choice,count(*) FROM draft_moves v
+		JOIN draft_rooms r ON r.id=v.room_id JOIN matches m ON m.id=r.match_id
+		WHERE v.phase='civ' AND v.player_id=? AND m.tournament_id=? GROUP BY v.choice`, player, event)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	used := make(map[string]int)
+	for rows.Next() {
+		var name string
+		var count int
+		if err := rows.Scan(&name, &count); err != nil {
+			return nil, err
+		}
+		used[name] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var cards []draftCard
+	for _, name := range budgetCivs {
+		if count := picks[name]; count > 0 {
+			cards = append(cards, draftCard{Name: name, Flag: civilizationFlag(name),
+				Purchased: count, Remaining: max(0, count-used[name])})
+		}
+	}
+	return cards, nil
+}
+
+func (a *app) playerLineup(player int64) (pendingLineup, error) {
+	var lineup pendingLineup
+	err := a.db.QueryRow(`SELECT t.id,t.name FROM tournaments t JOIN settings s ON s.key='budget_draft:'||t.id
+		WHERE t.status IN ('draft','registration','active')
+		AND EXISTS(SELECT 1 FROM civ_picks WHERE tournament_id=t.id AND player_id=?)
+		ORDER BY (t.status='active') DESC,t.rowid DESC LIMIT 1`, player).Scan(&lineup.EventID, &lineup.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return lineup, nil
+	}
+	if err != nil {
+		return lineup, err
+	}
+	lineup.Civs, err = lineupCards(a.db, lineup.EventID, player)
+	return lineup, err
+}
+
+func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
+	var room draftRoom
+	err := q.QueryRow(`SELECT id,COALESCE(match_id,''),host_key,guest_key,solo,version,selected_map FROM draft_rooms
+		WHERE (match_id=? AND ?<>'') OR (id=? AND match_id IS NULL)`, matchID, matchID, roomID).
+		Scan(&room.ID, &room.MatchID, &room.Host, &room.Guest, &room.Solo, &room.Version, &room.Map)
+	if err != nil {
+		return room, err
+	}
+	rows, err := q.Query(`SELECT phase,side,choice FROM draft_moves WHERE room_id=? ORDER BY turn`, room.ID)
+	if err != nil {
+		return room, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var phase, name string
+		var side int
+		if err := rows.Scan(&phase, &side, &name); err != nil {
+			return room, err
+		}
+		if phase == "ban" {
+			room.Bans = append(room.Bans, name)
+		} else {
+			room.Civ[side-1] = name
+		}
+	}
+	return room, rows.Err()
+}
+
+func (room draftRoom) complete() bool {
+	return room.Map != "" && room.Civ[0] != "" && room.Civ[1] != ""
+}
+
+func (room draftRoom) revision() string {
+	return room.ID + ":" + strconv.Itoa(room.Version)
+}
+
+func (room draftRoom) practiceSide(key []byte) int {
+	if len(key) == 0 {
+		return 0
+	}
+	if subtle.ConstantTimeCompare(key, room.Host) == 1 {
+		if room.Solo {
+			if len(room.Bans) < len(budgetMapTurns) {
+				return budgetMapTurns[len(room.Bans)]
+			}
+			if room.Civ[0] != "" && !room.complete() {
+				return 2
+			}
+		}
+		return 1
+	}
+	if subtle.ConstantTimeCompare(key, room.Guest) == 1 {
+		return 2
+	}
+	return 0
+}
+
+func draftMoveOpen(m matchState) bool {
+	return m.EventStatus == "active" && (m.Status == "pending" || m.Status == "active" || m.Status == "in_progress")
+}
+
+func makeMatchDraftView(room draftRoom, side int, canMove bool, m matchState, cards []draftCard) matchDraftView {
+	v := matchDraftView{Map: room.Map, Revision: room.revision(), RoomID: room.ID, First: m.Player1, Second: m.Player2,
+		Turn: len(room.Bans) + 1, Side: side, Civs: cards, Official: room.MatchID != "" || m.ID != "",
+		Started: room.ID != "", Reveal: room.complete(), Solo: room.Solo}
+	if v.First == "" {
+		v.First, v.Second, v.Practice = "Host", "Guest", true
+	}
+	v.CanJoin = v.Practice && side == 0 && len(room.Guest) == 0 && !room.Solo
+	v.Ready = [2]bool{room.Civ[0] != "", room.Civ[1] != ""}
+	for i, name := range room.Civ {
+		if v.Reveal || side == i+1 {
+			v.Picks[i] = draftCard{Name: name, Flag: civilizationFlag(name)}
+		}
+	}
+	if v.Map == "" && len(room.Bans) < len(budgetMapTurns) {
+		turnSide := budgetMapTurns[len(room.Bans)]
+		v.Stage, v.CurrentName = "Map bans", [2]string{v.First, v.Second}[turnSide-1]
+		v.CanBan = canMove && side == turnSide
+	} else if v.Reveal {
+		v.Stage = "Draft complete"
+	} else {
+		v.Stage = "Blind civilization picks"
+		v.CanPick = canMove && room.Map != "" && side > 0 && !v.Ready[side-1]
+		v.CanUndo = canMove && room.Map != "" && side > 0 && v.Ready[side-1] && !room.Solo
+	}
+	v.Waiting = canMove && side > 0 && !v.Reveal && !v.CanBan && !v.CanPick || v.Practice && side == 0 && !v.Reveal
+	for _, name := range budgetMaps {
+		state := ""
+		if slices.Contains(room.Bans, name) {
+			state = "Banned"
+		} else if name == room.Map {
+			state = "Selected map"
+		} else if room.Map != "" {
+			state = "Not drawn"
+		}
+		v.Maps = append(v.Maps, draftCard{Name: name, State: state})
+	}
+	return v
+}
+
+func (a *app) matchDraft(w http.ResponseWriter, r *http.Request) {
+	p := a.base(r, "Match draft", "match-draft", false)
+	if p.Account.ID == 0 {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if p.Account.MustChange {
+		http.Redirect(w, r, "/password", http.StatusSeeOther)
+		return
+	}
+	id := r.PathValue("id")
+	var m matchState
+	if err := m.scan(a.db.QueryRow(matchQuery+" WHERE m.id=?", id)); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+		} else {
+			a.fail(w, r, false, err)
+		}
+		return
+	}
+	enabled, err := budgetDraftEnabled(a.db, m)
+	if err != nil {
+		a.fail(w, r, false, err)
+		return
+	}
+	if !enabled || !m.participant(p.Account.Player) || m.EventStatus == "draft" || m.EventStatus == "registration" {
+		http.NotFound(w, r)
+		return
+	}
+	a.serveDraft(w, r, &p, m, "", nil)
+}
+
+func (a *app) practiceDraft(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	p := a.base(r, "Practice draft", "match-draft", false)
+	p.MatchDraft = matchDraftView{Practice: true, CanCreate: true, URL: "/draft"}
+	if r.Method == http.MethodGet {
+		a.render(w, p, http.StatusOK)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	if !a.loginAllowed("draft-room:" + a.clientAddress(r)) {
+		http.Error(w, "Too many rooms created. Try again later.", http.StatusTooManyRequests)
+		return
+	}
+	id, key := newToken(16), a.practiceKey(w, r)
+	now := time.Now().Unix()
+	if _, err := a.db.Exec("DELETE FROM draft_rooms WHERE match_id IS NULL AND created_at<?", now-7*86400); err != nil {
+		a.fail(w, r, false, err)
+		return
+	}
+	if _, err := a.db.Exec("INSERT INTO draft_rooms(id,host_key,solo,created_at) VALUES(?,?,?,?)",
+		id, key, r.Form.Get("mode") == "solo", now); err != nil {
+		a.fail(w, r, false, err)
+		return
+	}
+	http.Redirect(w, r, "/draft/"+id, http.StatusSeeOther)
+}
+
+func (a *app) practiceKey(w http.ResponseWriter, r *http.Request) []byte {
+	const name = "aoe4_draft_seat"
+	if cookie, err := r.Cookie(name); err == nil && len(cookie.Value) == 43 {
+		return tokenHash(cookie.Value)
+	}
+	if r.Method == http.MethodGet {
+		// A browser visiting as a spectator does not receive a seat.
+		return nil
+	}
+	token := newToken(32)
+	http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: "/draft", HttpOnly: true, MaxAge: 7 * 86400,
+		SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil || a.publicHost != ""})
+	return tokenHash(token)
+}
+
+func (a *app) practiceRoom(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	p := a.base(r, "Practice draft", "match-draft", false)
+	a.serveDraft(w, r, &p, matchState{}, r.PathValue("id"), a.practiceKey(w, r))
+}
+
+func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matchState, id string, key []byte) {
+	path := "/draft/" + id
+	if m.ID != "" {
+		path = "/player/match/" + m.ID + "/draft"
+	}
+	status := http.StatusOK
+	if r.Method == http.MethodPost {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "Invalid form", http.StatusBadRequest)
+			return
+		}
+		err := a.updateDraftRoom(m.ID, id, p.Account.Player, key, r.Form.Get("action"), r.Form.Get("choice"), r.Form.Get("revision"), r.Form.Get("room"))
+		if err == nil {
+			http.Redirect(w, r, path, http.StatusSeeOther)
+			return
+		}
+		var invalid draftError
+		if !errors.As(err, &invalid) {
+			a.fail(w, r, false, err)
+			return
+		}
+		status, p.Problem = invalid.status, invalid.text
+	}
+	room, err := loadDraftRoom(a.db, m.ID, id)
+	if errors.Is(err, sql.ErrNoRows) && m.ID == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		a.fail(w, r, false, err)
+		return
+	}
+	if r.URL.Query().Get("state") == "1" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(room.revision()))
+		return
+	}
+	side := room.practiceSide(key)
+	canMove := len(room.Guest) > 0 || room.Solo
+	var cards []draftCard
+	if m.ID != "" {
+		side, canMove = matchDraftSide(m, p.Account.Player), draftMoveOpen(m)
+		cards, err = lineupCards(a.db, m.Event, p.Account.Player)
+		if err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
+	} else {
+		for _, name := range budgetCivs {
+			cards = append(cards, draftCard{Name: name, Flag: civilizationFlag(name), Remaining: 1})
+		}
+	}
+	p.MatchDraft = makeMatchDraftView(room, side, canMove, m, cards)
+	p.MatchDraft.URL, p.MatchDraft.Invite = path, path
+	if m.ID == "" && len(room.Guest) == 0 && !room.Solo {
+		p.MatchDraft.Stage = "Waiting for a guest"
+		p.MatchDraft.Waiting = true
+	}
+	a.render(w, *p, status)
+}
+
+func matchDraftSide(m matchState, player int64) int {
+	if m.First == player {
+		return 1
+	}
+	if m.Second == player {
+		return 2
+	}
+	return 0
+}
+
+func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, action, choice, revision, roomID string) error {
+	tx, err := a.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var m matchState
+	side := 0
+	if matchID != "" {
+		if err := m.scan(tx.QueryRow(matchQuery+" WHERE m.id=?", matchID)); err != nil {
+			return err
+		}
+		side = matchDraftSide(m, player)
+		enabled, err := budgetDraftEnabled(tx, m)
+		if err != nil {
+			return err
+		}
+		if !enabled || side == 0 || !draftMoveOpen(m) {
+			return draftError{http.StatusForbidden, "This draft is not open for changes."}
+		}
+	}
+	room, err := loadDraftRoom(tx, matchID, id)
+	if errors.Is(err, sql.ErrNoRows) && matchID != "" {
+		if action != "ban" || side != 1 || revision != ":0" {
+			return draftError{http.StatusConflict, "The host must start with the first map ban."}
+		}
+		room.ID, room.MatchID = newToken(16), matchID
+		if _, err := tx.Exec("INSERT INTO draft_rooms(id,match_id,created_at) VALUES(?,?,?)", room.ID, matchID, time.Now().Unix()); err != nil {
+			return err
+		}
+		revision = room.revision()
+	} else if errors.Is(err, sql.ErrNoRows) {
+		return draftError{http.StatusNotFound, "Draft room not found."}
+	} else if err != nil {
+		return err
+	}
+	if matchID == "" {
+		side, player = room.practiceSide(key), 0
+		if action == "join" && side == 0 && len(key) > 0 && len(room.Guest) == 0 && !room.Solo {
+			if _, err := tx.Exec("UPDATE draft_rooms SET guest_key=?,version=version+1 WHERE id=?", key, room.ID); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}
+		if side == 0 || (!room.Solo && len(room.Guest) == 0) {
+			return draftError{http.StatusForbidden, "Both captains must join before drafting."}
+		}
+	}
+	switch action {
+	case "ban":
+		if err := room.banMap(tx, side, player, choice, revision); err != nil {
+			return err
+		}
+	case "pick", "undo":
+		if roomID != room.ID || room.Map == "" || room.complete() {
+			return draftError{http.StatusConflict, "This civilization step has changed."}
+		}
+		if err := room.civilizationMove(tx, m.Event, side, player, action, choice); err != nil {
+			return err
+		}
+	default:
+		return draftError{http.StatusBadRequest, "Choose a draft action."}
+	}
+	if _, err := tx.Exec("UPDATE draft_rooms SET selected_map=?,version=version+1 WHERE id=?", room.Map, room.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (room *draftRoom) banMap(tx *sql.Tx, side int, player int64, choice, revision string) error {
+	turn := len(room.Bans)
+	if revision != room.revision() || turn >= len(budgetMapTurns) || budgetMapTurns[turn] != side {
+		return draftError{http.StatusConflict, "It is not your turn to ban a map."}
+	}
+	if !slices.Contains(budgetMaps, choice) || slices.Contains(room.Bans, choice) {
+		return draftError{http.StatusBadRequest, "Choose an available map from the tournament pool."}
+	}
+	if _, err := tx.Exec("INSERT INTO draft_moves VALUES(?,'ban',?,?,?,?)", room.ID, turn+1, side, optionalID(player), choice); err != nil {
+		return err
+	}
+	if turn+1 == len(budgetMapTurns) {
+		remaining := slices.DeleteFunc(slices.Clone(budgetMaps), func(name string) bool {
+			return name == choice || slices.Contains(room.Bans, name)
+		})
+		index, err := rand.Int(rand.Reader, big.NewInt(int64(len(remaining))))
+		if err != nil {
+			return err
+		}
+		room.Map = remaining[index.Int64()]
+	}
+	return nil
+}
+
+func (room draftRoom) civilizationMove(tx *sql.Tx, event string, side int, player int64, action, choice string) error {
+	if action == "undo" {
+		if room.Civ[side-1] == "" || room.Solo {
+			return draftError{http.StatusConflict, "There is no unrevealed pick to release."}
+		}
+		_, err := tx.Exec("DELETE FROM draft_moves WHERE room_id=? AND phase='civ' AND side=?", room.ID, side)
+		return err
+	}
+	if room.Civ[side-1] != "" || !budgetCivilization(choice) {
+		return draftError{http.StatusBadRequest, "Choose an available civilization."}
+	}
+	if player != 0 {
+		cards, err := lineupCards(tx, event, player)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(cards, func(card draftCard) bool { return card.Name == choice && card.Remaining > 0 }) {
+			return draftError{http.StatusConflict, "You have no remaining copies of that civilization."}
+		}
+	}
+	_, err := tx.Exec("INSERT INTO draft_moves VALUES(?,'civ',?,?,?,?)", room.ID, side, side, optionalID(player), choice)
+	return err
+}
+
+func (a *app) resetMatchDraft(w http.ResponseWriter, r *http.Request, who account) {
+	err := resetMatchDraft(a.db, r.PathValue("id"), who.Name)
+	if err != nil {
+		redirect(w, r, a.adminPrefix()+"/matches", businessError(err))
+		return
+	}
+	redirect(w, r, a.adminPrefix()+"/matches", "Draft reset and civilization copies released.")
+}
+
+func resetMatchDraft(db *sql.DB, matchID, actor string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var m matchState
+	if err := m.scan(tx.QueryRow(matchQuery+" WHERE m.id=?", matchID)); err != nil {
+		return err
+	}
+	if !draftMoveOpen(m) {
+		return errors.New("Reopen the match result before resetting its draft.")
+	}
+	enabled, err := budgetDraftEnabled(tx, m)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return errors.New("This match has no tournament draft.")
+	}
+	if _, err := tx.Exec("DELETE FROM draft_rooms WHERE match_id=?", matchID); err != nil {
+		return err
+	}
+	if err := audit(tx, actor, "reset_match_draft", m.ID, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

@@ -1670,3 +1670,50 @@ details > form { margin-top: 12px; }
   .hub-tabs a { padding-inline: 8px; }
   .hub-feed { grid-auto-columns: minmax(min(86%, 18rem), 1fr); }
 }
+
+.draft-arena { border-block-start: 4px solid var(--sapphire); }
+.draft-arena-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; flex-wrap: wrap; }
+.draft-arena-head h2 { margin: 8px 0; overflow-wrap: anywhere; }
+.draft-turn { margin-block: 10px; color: var(--muted); }
+.draft-selected-map {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+  padding: 12px 16px; border-radius: var(--radius-sm);
+  color: var(--fg); background: var(--emerald-soft); border: 1px solid var(--emerald);
+}
+.draft-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 12px; }
+.draft-steps span { padding: 4px 10px; border-radius: var(--radius-pill); color: var(--muted); background: var(--raised); font-size: .88rem; }
+.draft-map-grid, .draft-inventory {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 10px;
+}
+.draft-map-grid { margin-block-start: 14px; }
+.draft-map-tile, .draft-inventory-card {
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  gap: 6px; min-height: 100px; min-width: 0; padding: 10px;
+  border: 1px solid var(--edge-strong); border-radius: var(--radius-sm);
+  color: var(--fg); text-align: center; background: var(--surface-soft); box-shadow: none;
+}
+.draft-map-tile {
+  border-block-start: 4px solid var(--sapphire);
+  background: linear-gradient(155deg, var(--sapphire-soft), var(--surface-soft) 64%);
+}
+.draft-map-tile:nth-of-type(3n+2) { border-block-start-color: var(--gold); background: linear-gradient(155deg, var(--gold-soft), var(--surface-soft) 64%); }
+.draft-map-tile:nth-of-type(3n) { border-block-start-color: var(--emerald); background: linear-gradient(155deg, var(--emerald-soft), var(--surface-soft) 64%); }
+.draft-map-tile[data-map-state="Banned"] { border-color: var(--crimson); background: var(--surface-soft); }
+.draft-map-tile[data-map-state="Selected map"] { border: 2px solid var(--emerald); background: var(--emerald-soft); }
+.draft-map-tile:disabled, .draft-inventory-card:disabled { opacity: 1; cursor: default; }
+.draft-map-tile[data-map-state="Not drawn"], .draft-inventory-card.exhausted { color: var(--muted); }
+.draft-inventory-card:enabled:hover, .draft-map-tile:enabled:hover { border-color: var(--link); color: var(--fg); }
+.draft-inventory-card strong, .draft-map-tile strong { overflow-wrap: anywhere; }
+.draft-inventory-card small, .draft-map-tile small { color: var(--muted); }
+.draft-inventory-card img, .draft-lock img { object-fit: contain; }
+.draft-reveal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.draft-lock { display: grid; gap: 8px; padding: 12px; background: var(--raised); border-radius: var(--radius-sm); }
+.draft-lock span { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: var(--muted); }
+.player-inventory .section-head { margin-block-end: 10px; }
+[lang="fa"] :is(.draft-arena, .player-inventory, .draft-reveal, .draft-inventory) { direction: rtl; }
+@media (max-width: 480px) {
+  .draft-map-grid, .draft-inventory { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .draft-map-tile, .draft-inventory-card { padding: 8px; }
+  .draft-page .mobile-menu summary { justify-content: center; gap: 0; width: 40px; padding-inline: 8px; font-size: 0; }
+  .draft-page .mobile-menu summary .icon { width: 17px; height: 17px; }
+}

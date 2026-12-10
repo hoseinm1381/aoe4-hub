@@ -46,6 +46,9 @@ func run(args []string) error {
 	player := flags.String("player", "", "Player AoE4 World ID or name for account")
 	change := flags.Bool("must-change", false, "Require changing the initial password")
 	checkBot := flags.Bool("bot", false, "Check the configured Telegram bot without sending a message")
+	eventID := flags.String("event", "", "Legacy event ID to prepare")
+	withdrawn := flags.String("withdrawn", "", "Confirmed withdrawn player")
+	apply := flags.Bool("apply", false, "Commit a staged legacy league")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -58,12 +61,21 @@ func run(args []string) error {
 		}
 		return prepareLegacyAccess(*workbook, os.Stdout)
 	}
+	if action == "prepare-budget-league" {
+		return prepareBudgetLeague(*workbook, *eventID, *withdrawn, os.Stdout)
+	}
 	db, err := openDB(*dbPath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	switch action {
+	case "stage-budget-league":
+		report, err := stageBudgetLeague(db, os.Stdin, *apply)
+		if err == nil {
+			fmt.Println(jsonText(report))
+		}
+		return err
 	case "reopen-legacy-registration":
 		n, err := reopenLegacyRegistration(db, account{Name: "migration", Role: "admin"})
 		if err == nil {
@@ -146,7 +158,7 @@ func migrate(db *sql.DB) error {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 3 {
+	if version > 4 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -180,6 +192,31 @@ func migrate(db *sql.DB) error {
 			CREATE INDEX civ_pick_event_history ON civ_picks(tournament_id,player_id,id DESC);
 			CREATE INDEX civ_pick_window_history ON civ_picks(signup_window,player_id,id DESC);
 			PRAGMA user_version=3;
+		`); err != nil {
+			return err
+		}
+	}
+	if version < 4 {
+		if _, err := tx.Exec(`
+			CREATE TABLE IF NOT EXISTS draft_rooms (
+				id TEXT PRIMARY KEY, match_id TEXT UNIQUE REFERENCES matches(id) ON DELETE CASCADE,
+				host_key BLOB, guest_key BLOB, solo INTEGER NOT NULL DEFAULT 0 CHECK(solo IN (0,1)),
+				version INTEGER NOT NULL DEFAULT 0, selected_map TEXT NOT NULL DEFAULT '',
+				created_at INTEGER NOT NULL,
+				CHECK((match_id IS NULL AND host_key IS NOT NULL) OR (match_id IS NOT NULL AND host_key IS NULL AND guest_key IS NULL AND solo=0))
+			);
+			CREATE TABLE IF NOT EXISTS draft_moves (
+				room_id TEXT NOT NULL REFERENCES draft_rooms(id) ON DELETE CASCADE,
+				phase TEXT NOT NULL CHECK(phase IN ('ban','civ')),
+				turn INTEGER NOT NULL CHECK(turn BETWEEN 1 AND 4),
+				side INTEGER NOT NULL CHECK(side IN (1,2)),
+				player_id INTEGER REFERENCES players(id),
+				choice TEXT NOT NULL,
+				PRIMARY KEY(room_id,phase,turn)
+			);
+			CREATE INDEX IF NOT EXISTS draft_player_civ_use ON draft_moves(player_id,room_id,choice) WHERE phase='civ';
+			CREATE INDEX IF NOT EXISTS draft_practice_expiry ON draft_rooms(created_at) WHERE match_id IS NULL;
+			PRAGMA user_version=4;
 		`); err != nil {
 			return err
 		}

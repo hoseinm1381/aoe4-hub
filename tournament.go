@@ -85,7 +85,20 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 		if !m.acceptedScore(report) {
 			return errors.New("the score must show a completed series for this match format")
 		}
-		if err := checkResultCatalog(tx, report); err != nil {
+		enabled, err := budgetDraftEnabled(tx, m)
+		if err != nil {
+			return err
+		}
+		if enabled {
+			room, err := loadDraftRoom(tx, m.ID, "")
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if !room.complete() {
+				return errors.New("Complete the match draft before reporting the result.")
+			}
+			report.Civ1, report.Civ2, report.Map = room.Civ[0], room.Civ[1], room.Map
+		} else if err := checkResultCatalog(tx, report); err != nil {
 			return err
 		}
 		if admin {

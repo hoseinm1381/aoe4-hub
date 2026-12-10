@@ -60,6 +60,7 @@
       <h3>{{.Name}}</h3>
       <p class="muted">⚔️ {{.Matches}} fixtures{{if .Winner}} · 👑 {{.Winner}}{{end}}
         {{if .Featured}} · {{tr $.Lang "Featured on home"}}{{end}}{{if .FixturesPublished}} · {{tr $.Lang "Bracket published"}}{{end}}</p>
+      {{if .BudgetDraft}}<p class="notice">{{.RosterCount}} {{tr $.Lang "approved players"}} · {{.LineupCount}} {{tr $.Lang "official lineups"}} · BO1</p>{{end}}
       {{if or (eq .Status "draft") (eq .Status "registration") (eq .Status "active")}}
       <form method="post" action="{{$.Prefix}}/tournament/{{.ID}}" class="actions admin-card-actions">
         {{if eq .Status "active"}}
@@ -68,7 +69,7 @@
             <button name="action" value="archive" class="secondary compact btn-danger" data-confirm="Archive this tournament? Its results will become read-only.">{{tr $.Lang "Archive event"}}</button>
           {{end}}
         {{else}}
-          <button name="action" value="open_registration" class="secondary compact">{{tr $.Lang "Open registration"}}</button>
+          {{if not .BudgetDraft}}<button name="action" value="open_registration" class="secondary compact">{{tr $.Lang "Open registration"}}</button>{{end}}
           {{if eq .Status "registration"}}<button name="action" value="close_registration" class="secondary compact">{{tr $.Lang "Close registration"}}</button>{{end}}
           {{if .FixturesPublished}}<button name="action" value="unpublish_bracket" class="secondary compact">{{tr $.Lang "Hide bracket"}}</button>
           {{else}}<button name="action" value="publish_bracket" class="secondary compact">{{tr $.Lang "Publish bracket"}}</button>{{end}}

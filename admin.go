@@ -64,7 +64,12 @@ func (a *app) adminMatches(w http.ResponseWriter, r *http.Request, who account) 
 		return
 	}
 	for _, m := range matches {
-		p.Matches = append(p.Matches, presentMatch(m, who))
+		view := presentMatch(m, who)
+		if err := a.matchDraftStatus(&view); err != nil {
+			a.fail(w, r, true, err)
+			return
+		}
+		p.Matches = append(p.Matches, view)
 	}
 	if err = a.catalogs(&p); err != nil {
 		a.fail(w, r, true, err)
@@ -241,6 +246,10 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 	if err != nil {
 		return err
 	}
+	budget, err := budgetDraftEvent(tx, id)
+	if err != nil {
+		return err
+	}
 	switch verb {
 	case "feature":
 		if err := featureEvent(tx, id); err != nil {
@@ -251,6 +260,9 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 			return err
 		}
 	case "open_registration":
+		if budget {
+			return errors.New("The imported league already has a finalized roster.")
+		}
 		if status != "draft" && status != "registration" {
 			return errors.New("registration can be opened on a draft tournament")
 		}
@@ -337,6 +349,11 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 		}
 		if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_event' AND value=?", id); err != nil {
 			return err
+		}
+		if budget {
+			if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_window' AND value='legacy-registration'"); err != nil {
+				return err
+			}
 		}
 	case "unpublish_bracket":
 		if status != "draft" && status != "registration" {

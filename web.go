@@ -36,6 +36,8 @@ type event struct {
 	Lang, GroupURL                                                string
 	Matches                                                       int
 	Featured, FixturesPublished                                   bool
+	BudgetDraft                                                   bool
+	RosterCount, LineupCount                                      int
 }
 type shownMatch struct {
 	matchState
@@ -43,6 +45,7 @@ type shownMatch struct {
 	CanReport, CanReview, CanReset bool
 	Scores, Proposed               string
 	OpponentContact                string
+	BudgetDraft, DraftReady        bool
 }
 type stageView struct {
 	Name string
@@ -100,6 +103,8 @@ type page struct {
 	PlayerRecord                                                      playerRecord
 	Predictors                                                        []predictionParticipant
 	PredictionTable                                                   table
+	MatchDraft                                                        matchDraftView
+	PlayerLineup                                                      pendingLineup
 }
 
 func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
@@ -171,6 +176,9 @@ func navigation(path, prefix string, admin bool) []navLink {
 		item.Current = path == item.Href || (!admin && (item.Href == "/tournaments" && (strings.HasPrefix(path, "/tournament/") || path == "/register") ||
 			item.Href == "/leaderboard" && strings.HasPrefix(path, "/players/") ||
 			item.Href == "/formats" && (path == "/civ-shop" || path == "/team-elo")))
+		if !admin && item.Href == "/formats" && (path == "/draft" || strings.HasPrefix(path, "/draft/")) {
+			item.Current = true
+		}
 		item.Href = prefix + item.Href
 	}
 	return items
@@ -224,6 +232,10 @@ func (a *app) routes() http.Handler {
 	public.HandleFunc("GET /leaderboard", a.leaderboard)
 	public.HandleFunc("GET /players/{id}", a.publicPlayer)
 	public.HandleFunc("GET /formats", a.formats)
+	public.HandleFunc("GET /draft", a.practiceDraft)
+	public.HandleFunc("POST /draft", a.practiceDraft)
+	public.HandleFunc("GET /draft/{id}", a.practiceRoom)
+	public.HandleFunc("POST /draft/{id}", a.practiceRoom)
 	public.HandleFunc("GET /predictions", a.predictions)
 	public.HandleFunc("GET /stats", a.stats)
 	public.HandleFunc("GET /register", a.registerPage)
@@ -232,12 +244,15 @@ func (a *app) routes() http.Handler {
 	public.HandleFunc("GET /civ-shop", a.civShop)
 	public.HandleFunc("POST /civ-shop", a.saveCivShop)
 	public.HandleFunc("GET /player", a.playerPage)
+	public.HandleFunc("GET /player/match/{id}/draft", a.matchDraft)
+	public.HandleFunc("POST /player/match/{id}/draft", a.matchDraft)
 	public.HandleFunc("POST /player/match/{id}", a.playerMatch)
 	public.HandleFunc("POST /telegram", a.telegram)
 	admin.HandleFunc("GET /{$}", a.requireAdmin(a.adminHome))
 	admin.HandleFunc("GET /matches", a.requireAdmin(a.adminMatches))
 	admin.HandleFunc("POST /match/{id}", a.requireAdmin(a.adminMatch))
 	admin.HandleFunc("POST /match/{id}/poll", a.requireAdmin(a.adminTelegramPoll))
+	admin.HandleFunc("POST /match/{id}/draft/reset", a.requireAdmin(a.resetMatchDraft))
 	admin.HandleFunc("GET /tournaments", a.requireAdmin(a.adminTournaments))
 	admin.HandleFunc("POST /tournaments", a.requireAdmin(a.createTournament))
 	admin.HandleFunc("POST /tournament/{id}", a.requireAdmin(a.tournamentAction))
@@ -513,10 +528,13 @@ func countText(n int) string { return strconv.Itoa(n) }
 func (a *app) getEvents(all bool) ([]event, error) {
 	q := `SELECT t.id,t.name,t.kind,t.status,t.starts,t.ends,t.winner,t.runner_up,t.notes,
 		(SELECT count(*) FROM matches WHERE tournament_id=t.id),COALESCE(g.value,''),
-		COALESCE(f.value=t.id,0),COALESCE(b.value='1',0)
+		COALESCE(f.value=t.id,0),COALESCE(b.value='1',0),COALESCE(d.value='hekyr',0),
+		(SELECT count(*) FROM registrations WHERE tournament_id=t.id AND decision='approved'),
+		(SELECT count(DISTINCT player_id) FROM civ_picks WHERE tournament_id=t.id)
 		FROM tournaments t
 		LEFT JOIN settings g ON g.key='event_group:'||t.id
 		LEFT JOIN settings b ON b.key='event_bracket:'||t.id
+		LEFT JOIN settings d ON d.key='budget_draft:'||t.id
 		LEFT JOIN settings f ON f.key='featured_tournament'
 		LEFT JOIN settings r ON r.key='registration_event'`
 	if !all {
@@ -532,7 +550,7 @@ func (a *app) getEvents(all bool) ([]event, error) {
 	for rows.Next() {
 		var e event
 		if err := rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Status, &e.Starts, &e.Ends, &e.Winner, &e.RunnerUp, &e.Notes,
-			&e.Matches, &e.GroupURL, &e.Featured, &e.FixturesPublished); err != nil {
+			&e.Matches, &e.GroupURL, &e.Featured, &e.FixturesPublished, &e.BudgetDraft, &e.RosterCount, &e.LineupCount); err != nil {
 			return nil, err
 		}
 		events = append(events, e)
