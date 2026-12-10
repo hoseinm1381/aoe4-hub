@@ -1,0 +1,66 @@
+{{define "admin-registrations"}}
+<section class="panel admin-reg-banner {{if .RegistrationOpen}}is-open{{else}}is-closed{{end}}">
+  <div class="admin-card-head">
+    <div>
+      <span class="status {{if .RegistrationOpen}}status-active{{else}}status-archived{{end}}">{{if .RegistrationOpen}}✨ {{tr $.Lang "Registration open"}}{{else}}🔒 {{tr $.Lang "Registration is closed"}}{{end}}</span>
+      <h2>{{tr $.Lang "Public registration"}}</h2>
+      {{if .RegistrationOpen}}<p>{{tr $.Lang "Open for"}} <strong>{{.Event.Name}}</strong>.</p>
+      {{else}}<p class="muted">Closed. Open general sign-ups before a tournament is set up, or open sign-ups for a specific draft from Tournaments.</p>{{end}}
+    </div>
+    {{if .RegistrationOpen}}
+    <form method="post" action="{{.Prefix}}/registrations">
+      <button type="submit" name="action" value="close" class="secondary btn-danger">{{tr $.Lang "Close registration"}}</button>
+    </form>
+    {{end}}
+    <form method="post" action="{{.Prefix}}/registrations">
+      <button type="submit" class="secondary compact" name="action" value="clear_home_update">{{tr .Lang "Clear registration news"}}</button>
+    </form>
+  </div>
+
+  {{if not .RegistrationOpen}}
+  <div class="admin-reg-controls">
+    <form method="post" action="{{.Prefix}}/registrations" class="inline-fields">
+      <label>{{tr .Lang "Registration title"}} <input name="name" maxlength="160" placeholder="{{tr .Lang "Upcoming tournament"}}"></label>
+      <button type="submit" name="action" value="open_general">✨ {{tr .Lang "Open general registration"}}</button>
+    </form>
+    {{if or .CanReopenSignup .CanReopenLegacy}}
+    <form class="actions" method="post" action="{{.Prefix}}/registrations">
+      {{if .CanReopenSignup}}<button type="submit" class="secondary compact" name="action" value="reopen_general">{{tr .Lang "Reopen last signup with its roster"}}</button>{{end}}
+      {{if .CanReopenLegacy}}<button type="submit" class="secondary compact" name="action" value="reopen_legacy">{{tr .Lang "Reopen legacy registration with its roster"}}</button>{{end}}
+    </form>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+
+<div class="admin-toolbar">
+  <form method="get" class="panel match-filters">
+    <label>{{tr .Lang "Player, ID or Telegram"}}<input type="search" name="q" value="{{.Query}}" data-live-card-filter></label>
+    <label>{{tr .Lang "Registration status"}}<select name="decision">
+      <option value="">{{tr .Lang "All registrations"}}</option>
+      <option value="pending"{{if eq .RegistrationFilter "pending"}} selected{{end}}>{{tr .Lang "Pending"}}</option>
+      <option value="approved"{{if eq .RegistrationFilter "approved"}} selected{{end}}>{{tr .Lang "Approved"}}</option>
+      <option value="rejected"{{if eq .RegistrationFilter "rejected"}} selected{{end}}>{{tr .Lang "Rejected"}}</option>
+      <option value="imported"{{if eq .RegistrationFilter "imported"}} selected{{end}}>{{tr .Lang "Imported"}}</option>
+    </select></label>
+    <button type="submit" class="secondary">{{template "icon" "search"}} {{tr .Lang "Filter registrations"}}</button>
+    <a class="secondary compact" href="{{.Prefix}}/registrations.csv?q={{.Query}}&amp;decision={{.RegistrationFilter}}">⬇ {{tr .Lang "Download registration CSV"}}</a>
+  </form>
+</div>
+
+<div class="event-grid" data-live-card-grid>
+{{range .Registration}}
+  <article class="panel event-admin" data-live-card data-status="{{.Decision}}">
+    <div class="meta"><span class="status status-{{.Decision}}">{{tr $.Lang (label .Decision)}}</span><span>{{.Created}}</span></div>
+    <h3>{{.Name}}</h3>
+    <p class="admin-event-name">{{.Event}}</p>
+    <p class="muted">{{if .World}}{{tr $.Lang "AoE4 World ID"}} <bdi>{{.World}}</bdi>{{end}}{{if .Telegram}}{{if .World}} · {{end}}<bdi>{{.Telegram}}</bdi>{{end}}</p>
+    {{if eq .Decision "pending"}}
+    <form method="post" action="{{$.Prefix}}/registration/{{.ID}}" class="actions admin-card-actions">
+      <button name="action" value="approved" class="btn-approve">✓ {{tr $.Lang "Approve"}}</button>
+      <button name="action" value="rejected" class="secondary btn-danger" data-confirm="Reject this registration?">✕ {{tr $.Lang "Reject"}}</button>
+    </form>{{end}}
+  </article>
+{{else}}<div class="panel empty">{{tr $.Lang "No registrations yet."}}</div>{{end}}
+</div>
+{{end}}

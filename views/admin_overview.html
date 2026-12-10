@@ -1,0 +1,49 @@
+{{define "admin-home"}}
+<section class="admin-hero">
+  <div class="admin-hero-copy">
+    <span class="admin-eyebrow">⚔️ {{tr $.Lang "Administration"}}</span>
+    <h2>{{tr $.Lang "Overview"}} · <bdi>{{.Account.Name}}</bdi></h2>
+    <p>{{if .RegistrationOpen}}{{tr $.Lang "Open for"}} <strong>{{.Event.Name}}</strong>{{else}}{{tr $.Lang "Sign-ups are closed."}}{{end}}</p>
+  </div>
+  <div class="admin-hero-actions">
+    <a class="button" href="{{.Prefix}}/tournaments#create-tournament">{{template "icon" "trophy"}} {{tr $.Lang "Create a tournament"}}</a>
+    <a class="secondary" href="{{.Prefix}}/registrations">{{template "icon" "clipboard-check"}} {{tr $.Lang "Review registrations"}}</a>
+    <a class="secondary" href="{{.Prefix}}/matches?filter=review">{{template "icon" "swords"}} {{tr $.Lang "Needs review"}}</a>
+  </div>
+</section>
+
+{{template "cards" .}}
+
+<section class="admin-quick-grid" aria-label="Quick modules">
+  <a class="admin-module-card mod-reg" href="{{.Prefix}}/registrations">
+    <div class="mod-icon">{{template "icon" "clipboard-check"}}</div>
+    <div>
+      <h3>{{tr $.Lang "Registrations"}}</h3>
+      <p>{{if .RegistrationOpen}}{{tr $.Lang "Open for"}} {{.Event.Name}}{{else}}{{tr $.Lang "Sign-ups are closed."}}{{end}}</p>
+    </div>
+  </a>
+  <a class="admin-module-card mod-tourney" href="{{.Prefix}}/tournaments#create-tournament">
+    <div class="mod-icon">{{template "icon" "trophy"}}</div>
+    <div>
+      <h3>{{tr $.Lang "Tournament setup"}}</h3>
+      <p>{{tr $.Lang "Choose players and preview fixtures before publishing."}}</p>
+    </div>
+  </a>
+  <a class="admin-module-card mod-matches" href="{{.Prefix}}/matches">
+    <div class="mod-icon">{{template "icon" "swords"}}</div>
+    <div>
+      <h3>{{tr $.Lang "Matches"}}</h3>
+      <p>{{tr $.Lang "Enter and settle result"}} · Telegram</p>
+    </div>
+  </a>
+  <a class="admin-module-card mod-settings" href="{{.Prefix}}/settings">
+    <div class="mod-icon">{{template "icon" "settings"}}</div>
+    <div>
+      <h3>{{tr $.Lang "Catalogs"}}</h3>
+      <p>{{tr $.Lang "Civ Shop settings"}} · {{tr $.Lang "Map catalog"}}</p>
+    </div>
+  </a>
+</section>
+
+{{template "tables" .}}
+{{end}}

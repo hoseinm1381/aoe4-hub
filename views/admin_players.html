@@ -1,0 +1,58 @@
+{{define "admin-players"}}
+<div class="admin-toolbar">
+  <form method="get" class="panel search admin-search-panel">
+    <label>{{tr $.Lang "Search"}} <input type="search" name="q" value="{{.Query}}" data-live-card-filter placeholder="Filter by name, ID, or Telegram..."></label>
+    <button class="secondary" type="submit">{{template "icon" "search"}} {{tr $.Lang "Search"}}</button>
+  </form>
+</div>
+{{range .Tables}}
+<div class="event-grid" data-live-card-grid>
+{{range .Rows}}
+  <article class="panel event-admin admin-player-card" data-live-card>
+    <div class="meta">
+      <span class="status status-{{index . 5}}">{{tr $.Lang (index . 5)}}</span>
+      <span class="admin-elo-chip">⚔️ {{index . 4}}</span>
+    </div>
+    <h3>{{index . 1}}</h3>
+    <p class="muted">{{tr $.Lang "AoE4 World ID"}} <bdi>{{index . 2}}</bdi>{{if index . 3}} · <bdi>{{index . 3}}</bdi>{{end}}</p>
+    <form method="post" action="{{$.Prefix}}/player/{{index . 0}}" class="fields">
+      <div class="inline-fields">
+        <label>{{tr $.Lang "Tournament Elo"}}<input name="elo" type="number" min="0" max="10000" value="{{index . 4}}" required></label>
+        <label>{{tr $.Lang "Status"}}<select name="status">{{if and (ne (index . 5) "Active") (ne (index . 5) "Inactive") (ne (index . 5) "Banned")}}<option selected disabled>{{index . 5}}</option>{{end}}
+          <option value="Active" {{if eq (index . 5) "Active"}}selected{{end}}>{{tr $.Lang "Active"}}</option>
+          <option value="Inactive" {{if eq (index . 5) "Inactive"}}selected{{end}}>{{tr $.Lang "Inactive"}}</option>
+          <option value="Banned" {{if eq (index . 5) "Banned"}}selected{{end}}>{{tr $.Lang "Banned"}}</option>
+        </select></label>
+      </div>
+      <button class="secondary compact" name="action" value="update">💾 {{tr $.Lang "Save profile"}}</button>
+    </form>
+    <details class="admin-subdetails">
+      <summary>🔑 {{tr $.Lang "Player sign-in"}}</summary>
+      <form method="post" autocomplete="off" action="{{$.Prefix}}/player/{{index . 0}}" class="fields">
+        <label>{{tr $.Lang "Username"}}<input name="username" value="{{index . 6}}" maxlength="100" placeholder="Player ID by default"></label>
+        <button name="action" value="access" class="secondary compact" data-confirm="Issue a temporary sign-in password? Existing sessions for this login will end.">{{tr $.Lang "Issue temporary password"}}</button>
+      </form>
+    </details>
+  </article>
+{{else}}<p class="muted">{{tr $.Lang "No players match this search."}}</p>{{end}}
+</div>{{end}}{{end}}
+
+{{define "player-access"}}
+<section class="panel form-panel admin-credential-card">
+  {{if .Password}}
+  <h2>🔑 {{tr $.Lang "Player sign-in"}}</h2>
+  <p>Share this temporary sign-in privately with the player. They’ll choose a new password on first use.</p>
+  <dl class="admin-cred-list">
+    <div><dt>{{tr $.Lang "Username"}}</dt><dd><code data-cred-user>{{.LoginName}}</code></dd></div>
+    <div><dt>{{tr $.Lang "Temporary password"}}</dt><dd><code data-cred-pass>{{.Password}}</code></dd></div>
+  </dl>
+  <div class="actions">
+    <button type="button" class="compact" data-copy-cred>📋 Copy login details</button>
+    <a class="secondary compact" href="{{.Prefix}}/players">{{tr $.Lang "Back to players"}}</a>
+  </div>
+  <p class="muted" role="status" data-cred-status></p>
+  {{else}}
+  <a href="{{.Prefix}}/players">{{tr $.Lang "Back to players"}}</a>
+  {{end}}
+</section>
+{{end}}

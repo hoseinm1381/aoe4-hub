@@ -1,0 +1,292 @@
+/* ==========================================================================
+   AoE4 Hub — Modular Administration Portal Stylesheet (static/admin.css)
+   Loaded only on admin pages (.admin). Uses design tokens from site.css.
+   ========================================================================== */
+
+/* ---------- Admin Command Rail ---------- */
+.admin .has-rail .app-shell,
+.has-rail.admin .app-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+
+.admin .admin-rail {
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-soft) 100%);
+  border-inline-end: 2px solid var(--edge);
+  padding: 20px 14px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 4px 0 20px rgba(33, 25, 54, 0.05);
+}
+
+.admin .admin-rail .nav {
+  display: grid;
+  gap: 6px;
+}
+
+.admin .admin-rail .nav a {
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 0.93rem;
+  font-weight: 800;
+  color: var(--fg);
+  border: 1.5px solid transparent;
+}
+
+.admin .admin-rail .nav a:hover {
+  background: var(--raised);
+  border-color: var(--edge-strong);
+  transform: translateX(3px);
+}
+
+.admin .admin-rail .nav a[aria-current="page"] {
+  background: linear-gradient(135deg, #0d9488 0%, #2563eb 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 0 #115e59, 0 8px 18px rgba(13, 148, 136, 0.28);
+}
+
+.admin .rail-public {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--gold-soft);
+  border: 1.5px solid var(--gold);
+  color: var(--gold-deep);
+  text-decoration: none;
+  font-weight: 850;
+  justify-content: center;
+  transition: transform 0.2s var(--spring), background-color 0.2s;
+}
+.admin .rail-public:hover {
+  transform: translateY(-2px);
+  background: var(--gold);
+  color: #271502;
+}
+
+/* ---------- Admin Hero Command Banner ---------- */
+.admin-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: clamp(22px, 3.2vw, 34px);
+  margin-bottom: 22px;
+  border-radius: 24px;
+  border: 2.5px solid #14b8a6;
+  background:
+    radial-gradient(circle at 88% 18%, rgba(45, 212, 191, 0.34) 0%, transparent 45%),
+    radial-gradient(circle at 14% 92%, rgba(251, 191, 36, 0.24) 0%, transparent 46%),
+    linear-gradient(125deg, #0f172a 0%, #1e293b 48%, #0f4c5c 100%);
+  color: #ffffff;
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.24);
+}
+.admin-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(45, 212, 191, 0.2);
+  border: 1.5px solid rgba(94, 234, 212, 0.5);
+  color: #99f6e4;
+  font-size: 0.78rem;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.admin-hero h2 {
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  color: #ffffff;
+  margin-bottom: 6px;
+}
+.admin-hero p { margin: 0; color: #cbd5e1; font-size: 1rem; }
+.admin-hero p strong { color: #fde047; }
+.admin-hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.admin-hero .secondary {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.45);
+}
+.admin-hero .secondary:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: #5eead4;
+  color: #ffffff;
+}
+
+/* ---------- Quick Launch Modular Cards ---------- */
+.admin-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.admin-module-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 2px solid var(--edge);
+  color: var(--fg);
+  text-decoration: none;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.2s var(--spring), border-color 0.2s, box-shadow 0.2s;
+}
+.admin-module-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--teal);
+  box-shadow: var(--shadow-hover);
+  color: var(--fg);
+}
+.admin-module-card h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.admin-module-card p { margin: 0; font-size: 0.86rem; color: var(--muted); }
+.mod-icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.16);
+}
+.mod-icon .icon { width: 22px; height: 22px; }
+.mod-reg .mod-icon { background: linear-gradient(135deg, #10b981, #0d9488); }
+.mod-tourney .mod-icon { background: linear-gradient(135deg, #f59e0b, #e11d48); }
+.mod-matches .mod-icon { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+.mod-settings .mod-icon { background: linear-gradient(135deg, #0284c7, #2563eb); }
+
+/* ---------- Modular Admin Form Grids & Roster Picker ---------- */
+.admin-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 12px;
+}
+.admin-roster-box {
+  border: 2px solid var(--edge);
+  border-radius: 16px;
+  padding: 14px 16px;
+  background: var(--surface-soft);
+}
+.admin-roster-box > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 1rem;
+  color: var(--fg);
+}
+.admin-roster-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.admin-roster-tools input[type="search"] {
+  flex: 1 1 200px;
+  min-height: 38px;
+  padding: 6px 12px;
+}
+.admin-highlight-check {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--emerald-soft);
+  border: 1.5px solid var(--emerald-bright);
+  margin: 10px 0;
+}
+.admin-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--sapphire-soft);
+  color: var(--sapphire);
+  font-size: 0.8rem;
+  font-weight: 850;
+}
+.admin-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+.admin-preview-box {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 2px dashed var(--edge);
+}
+
+/* ---------- Status Badges & Action Colors ---------- */
+.status-active, .status-Active, .status-approved { background: linear-gradient(135deg, #10b981, #059669); }
+.status-pending, .status-registration { background: linear-gradient(135deg, #f59e0b, #ea580c); }
+.status-rejected, .status-Banned { background: linear-gradient(135deg, #e11d48, #be123c); }
+.status-archived, .status-Inactive, .status-draft { background: linear-gradient(135deg, #64748b, #475569); }
+.status-imported { background: linear-gradient(135deg, #6366f1, #2563eb); }
+
+.btn-approve {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 3px 0 #065f46 !important;
+}
+.btn-danger:hover {
+  border-color: var(--crimson) !important;
+  color: var(--crimson) !important;
+  background: var(--crimson-soft) !important;
+}
+
+.admin-reg-banner.is-open { border-color: var(--emerald-bright); background: linear-gradient(135deg, var(--surface) 0%, var(--emerald-soft) 100%); }
+.admin-reg-banner.is-closed { border-color: var(--edge-strong); }
+.admin-reg-controls { display: grid; gap: 12px; }
+.admin-toolbar { margin-bottom: 16px; }
+.admin-search-panel { margin-bottom: 0; }
+.admin-card-actions { margin-top: 10px; }
+.admin-card-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; font-weight: 850; }
+.admin-elo-chip { font-weight: 850; color: var(--gold-deep); background: var(--gold-soft); padding: 3px 10px; border-radius: var(--radius-pill); font-size: 0.82rem; }
+.admin-event-name { font-weight: 750; margin-bottom: 4px; }
+.admin-subdetails { margin-top: 12px; padding-top: 10px; border-top: 1.5px dashed var(--edge); }
+
+/* ---------- Credential Card & Settings Grid ---------- */
+.admin-credential-card { border-color: var(--teal); }
+.admin-cred-list { display: grid; gap: 10px; margin: 14px 0 18px; }
+.admin-cred-list > div {
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--edge);
+}
+.admin-cred-list dt { font-size: 0.8rem; font-weight: 800; color: var(--muted); text-transform: uppercase; }
+.admin-cred-list dd { margin: 4px 0 0; font-size: 1.05rem; }
+
+.admin-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+/* ---------- Centered Sleek Admin Login ---------- */
+.admin .form-panel {
+  margin: 12px auto;
+  border-width: 2.5px;
+  border-color: var(--teal);
+  box-shadow: var(--shadow-hover);
+}

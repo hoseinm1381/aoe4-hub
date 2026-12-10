@@ -1,0 +1,128 @@
+{{define "home-news"}}
+<section class="section hub-news" aria-labelledby="hub-news-title">
+  <div class="section-head"><h2 id="hub-news-title">{{tr .Lang "Tournament news"}}</h2><a href="/tournaments">{{tr .Lang "Tournament history"}}</a></div>
+  <div class="hub-feed" tabindex="0" role="region" aria-label="{{tr .Lang "Tournament news"}}">
+    {{range .HomeNews}}<article class="panel feed-card{{if .Registration}} feed-live{{end}}">
+      <span class="status">{{tr $.Lang .Status}}</span>
+      <h3><bdi>{{tr $.Lang .Title}}</bdi></h3>
+      {{if .Detail}}<p class="muted">{{tr $.Lang .Detail}}</p>{{end}}
+      {{if .Winner}}<p>🏆 {{tr $.Lang "Champion"}} · <bdi>{{.Winner}}</bdi></p>{{end}}
+      {{if .RunnerUp}}<p>🥈 {{tr $.Lang "Runner-up"}} · <bdi>{{.RunnerUp}}</bdi></p>{{end}}
+      {{if and (not .Detail) (not .Winner) (not .RunnerUp)}}<p class="muted">{{tr $.Lang "Final placements are unavailable."}}</p>{{end}}
+      {{if eq .StoryURL .URL}}<a href="{{.URL}}">{{tr $.Lang .Action}}</a>
+      {{else if eq .Action "Open event group"}}<a href="{{.URL}}">{{tr $.Lang .Action}}</a>
+      {{else}}<a href="{{.StoryURL}}">{{tr $.Lang "View tournament results"}}</a>{{end}}
+    </article>{{end}}
+    {{with index .HomeNews 0}}{{if or (eq .Status "Tournament completed") (eq .Status "Between tournaments")}}
+    <article class="panel feed-card feed-tool"><img src="{{coinFace false}}" width="54" height="54" alt="" loading="lazy">
+      <div><h3>{{tr $.Lang "Civ Shop"}}</h3><p class="muted">{{tr $.Lang "Draft a lineup with Madok Coins."}}</p><a href="/civ-shop">{{tr $.Lang "Open Civ Shop"}}</a></div>
+    </article>{{end}}{{end}}
+  </div>
+</section>
+{{end}}
+
+{{define "tournament-hub"}}
+<div class="panel tournament-switcher">
+  <form method="get" action="/tournaments" class="match-filters">
+    {{if .HubView}}<input type="hidden" name="view" value="{{.HubView}}">{{end}}
+    {{if .StatSort}}<input type="hidden" name="sort" value="{{.StatSort}}">{{end}}
+    <label>{{tr .Lang "Tournament"}} <select name="event">
+      <option value="">{{tr .Lang "All tournaments"}}</option>
+      {{range .Events}}<option value="{{.ID}}"{{if eq $.Event.ID .ID}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select></label>
+    <button class="secondary compact" type="submit">{{tr .Lang "Show tournament"}}</button>
+  </form>
+  <nav class="hub-tabs" aria-label="{{tr .Lang "Tournament views"}}">
+    <a href="/tournaments{{if .Event.ID}}?event={{.Event.ID}}{{end}}"{{if ne .HubView "stats"}} aria-current="page"{{end}}>{{if .Event.ID}}{{tr .Lang "Bracket & results"}}{{else}}{{tr .Lang "Tournament archive"}}{{end}}</a>
+    <a href="/tournaments?view=stats{{if .Event.ID}}&amp;event={{.Event.ID}}{{end}}"{{if eq .HubView "stats"}} aria-current="page"{{end}}>{{tr .Lang "Statistics"}}</a>
+    {{if .RegistrationOpen}}<a href="/register">{{tr .Lang "Registration"}}</a>{{end}}
+  </nav>
+</div>
+{{if eq .HubView "stats"}}{{template "tournament-stats" .}}
+{{else if .Event.ID}}{{template "tournament" .}}
+{{else}}{{template "tournaments" .}}{{end}}
+{{end}}
+
+{{define "formats"}}
+<div class="event-grid format-tools">
+  <a class="tile tool-tile tool-civs" href="/civ-shop"><div class="tool-image"><img src="{{coinFace false}}" width="110" height="110" alt=""></div><strong>{{tr .Lang "Civ Shop"}}</strong><span>{{tr .Lang "Draft a lineup with Madok Coins."}}</span></a>
+  <a class="tile tool-tile tool-ratings" href="/team-elo"><div class="tool-image"><img src="/static/icons/swords.png" width="100" height="100" alt=""></div><strong>{{tr .Lang "Team Elo"}}</strong><span>{{tr .Lang "Compare ranked ratings for up to three players."}}</span></a>
+</div>
+{{end}}
+
+{{define "player-ranks"}}
+<p class="panel context-note">{{tr .Lang "This leaderboard reflects custom community tournaments. Ranked 1v1 is shown for reference."}}</p>
+<form method="get" action="/leaderboard" class="panel match-filters">
+  <label>{{tr .Lang "Search player names"}} <input type="search" name="q" value="{{.Query}}" maxlength="100"></label>
+  <label>{{tr .Lang "Sort by"}} <select name="sort">
+    <option value="elo">{{tr .Lang "Tournament Elo"}}</option>
+    <option value="titles"{{if eq .PlayerSort "titles"}} selected{{end}}>{{tr .Lang "Titles"}}</option>
+  </select></label>
+  <button class="secondary" type="submit">{{tr .Lang "Apply"}}</button>
+</form>
+<section class="panel">
+  {{if .PlayerRanks}}<div class="table-wrap" tabindex="0" role="region" aria-label="{{tr .Lang "Player records"}}"><table>
+    <thead><tr><th scope="col">{{tr .Lang "Player"}}</th><th scope="col">{{tr .Lang "Elo"}}</th><th scope="col">{{tr .Lang "Matches"}}</th><th scope="col">{{tr .Lang "Titles"}}</th><th scope="col">{{tr .Lang "Ranked 1v1"}}</th></tr></thead>
+    <tbody>{{range .PlayerRanks}}<tr><th scope="row"><a href="/players/{{.ID}}"><bdi>{{.Name}}</bdi></a></th><td>{{.Elo}}</td><td>{{.Matches}}</td><td>{{.Titles}}</td><td>{{if .Ranked}}{{.Ranked}}{{else}}—{{end}}</td></tr>{{end}}</tbody>
+  </table></div>{{else}}<p class="muted">{{tr .Lang "No records to show."}}</p>{{end}}
+</section>
+{{end}}
+
+{{define "player-record"}}
+<p><a href="/leaderboard">{{tr .Lang "All player records"}}</a></p>
+{{with .PlayerRecord}}
+<dl class="record-summary">
+  <div class="panel"><dt>{{tr $.Lang "Tournament Elo"}}</dt><dd>{{.Player.Elo}}</dd></div>
+  <div class="panel"><dt>{{tr $.Lang "Titles"}}</dt><dd>{{.Player.Titles}}</dd></div>
+  <div class="panel"><dt>{{tr $.Lang "Wins / losses"}}</dt><dd><bdi>{{.Wins}} / {{.Losses}}</bdi></dd></div>
+  <div class="panel"><dt>{{tr $.Lang "Recorded win rate"}}</dt><dd>{{if or .Wins .Losses}}<bdi>{{percent .WinRate}}</bdi>{{else}}—{{end}}</dd></div>
+</dl>
+<p class="muted">{{tr $.Lang "From recorded tournament matches with identifiable results."}}</p>
+{{if .Events}}
+<div class="split">
+  <section class="panel"><h2>{{tr $.Lang "Head to head"}}</h2><div class="table-wrap" tabindex="0" role="region" aria-label="{{tr $.Lang "Head to head"}}"><table>
+    <thead><tr><th scope="col">{{tr $.Lang "Opponent"}}</th><th scope="col">{{tr $.Lang "Wins"}}</th><th scope="col">{{tr $.Lang "Losses"}}</th></tr></thead>
+    <tbody>{{range .Opponents}}<tr><th scope="row">{{if .ID}}<a href="/players/{{.ID}}"><bdi>{{.Name}}</bdi></a>{{else}}<bdi>{{.Name}}</bdi>{{end}}</th><td>{{.Wins}}</td><td>{{.Losses}}</td></tr>{{end}}</tbody>
+  </table></div></section>
+  <section class="panel"><h2>{{tr $.Lang "Most played civilizations"}}</h2>
+    {{if .Civilizations}}<ul class="plain-list visual-stats">{{range .Civilizations}}<li>
+      <img src="{{.Flag}}" width="62" height="44" alt="" loading="lazy"><div><strong><bdi>{{tr $.Lang .Name}}</bdi></strong>
+      <small>{{.Recorded}} {{tr $.Lang "picks"}} · <bdi>{{percent .WinRate}}</bdi> {{tr $.Lang "win rate"}}</small></div></li>{{end}}</ul>
+    {{else}}<p class="muted">{{tr $.Lang "No civilization picks were recorded for these results."}}</p>{{end}}
+  </section>
+</div>
+<section class="section">
+  <h2>{{tr $.Lang "Performance by tournament"}}</h2>
+  {{range .Events}}<details class="panel record-event">
+    <summary><bdi>{{.Name}}</bdi><span>{{.Wins}} {{tr $.Lang "wins"}} · {{.Losses}} {{tr $.Lang "losses"}}</span></summary>
+    <p><a href="/tournament/{{.ID}}">{{tr $.Lang "View tournament"}}</a></p>
+    <ul class="plain-list">{{range .Matches}}<li>
+      {{if .OpponentID}}<a href="/players/{{.OpponentID}}"><bdi>{{.Opponent}}</bdi></a>{{else}}<bdi>{{.Opponent}}</bdi>{{end}}
+      <span class="record-result">{{if .Won}}{{tr $.Lang "Win"}}{{else}}{{tr $.Lang "Loss"}}{{end}}{{if or .Score .Against}} · <bdi>{{.Score}}–{{.Against}}</bdi>{{end}}{{if .Format}} · <bdi>{{.Format}}</bdi>{{end}}{{if .Civ}} · <bdi>{{tr $.Lang .Civ}}</bdi>{{end}}{{if .Map}} · <bdi>{{.Map}}</bdi>{{end}}</span>
+    </li>{{end}}</ul>
+  </details>{{end}}
+</section>
+{{else}}<p class="panel">{{tr $.Lang "No individual tournament results are available for this player."}}</p>{{end}}
+{{end}}
+{{end}}
+
+{{define "prediction-history"}}
+<div class="prediction-board">{{template "tables" .}}</div>
+<section class="panel">
+  <h2>{{tr .Lang "Prediction history"}}</h2>
+  {{if .Predictors}}<form method="get" action="/predictions" class="match-filters">
+    <label>{{tr .Lang "Participant"}} <select name="person" required><option value="">{{tr .Lang "Choose a participant"}}</option>
+      {{range .Predictors}}<option value="{{.Key}}"{{if eq $.Predictor .Key}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select></label><button class="secondary" type="submit">{{tr .Lang "Show predictions"}}</button>
+  </form><p class="muted">{{tr .Lang "Choices appear after voting closes."}}</p>
+  {{else}}<p class="muted">{{tr .Lang "No closed predictions are available yet."}}</p>{{end}}
+</section>
+{{if .Predictor}}{{template "prediction-history-table" .}}{{end}}
+{{end}}
+
+{{define "prediction-history-table"}}
+{{with .PredictionTable}}<section class="panel"><div class="table-wrap" tabindex="0" role="region" aria-label="{{tr $.Lang "Prediction history"}}">
+<table><thead><tr>{{range .Columns}}<th scope="col">{{tr $.Lang .}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr>{{range $i, $value := .}}<td><bdi>{{if eq $i 3}}{{tr $.Lang $value}}{{else}}{{$value}}{{end}}</bdi></td>{{end}}</tr>{{end}}</tbody></table>
+</div></section>{{end}}
+{{end}}

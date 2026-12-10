@@ -47,9 +47,11 @@ Restoration matches the player name and available AoE4 World ID. It skips player
 
 `aoe4hub-backup.timer` runs a nightly online SQLite backup, checks integrity and foreign keys, and verifies a restore in memory. Backup files are root-only and retained for 14 days under `/var/backups/aoe4hub`.
 
-The Telegram endpoint accepts authenticated poll updates when `AOE4_TELEGRAM_WEBHOOK_SECRET` is configured. Set `AOE4_TELEGRAM_BOT_TOKEN` and `AOE4_TELEGRAM_CHAT_ID` in the same protected runtime environment to enable the admin poll action. Verify the bot separately before changing the live webhook or disabling Apps Script jobs. The `sync` command refreshes public ranked ratings from AoE4 World. Use `civ-sync -player <AoE4 World ID>` to refresh an individual player's civilization statistics.
+Tournament admins can publish fixtures before starting a tournament, pin an event to the homepage, and set its Telegram or Discord invite link. Registration state controls the homepage signup action. Tournament details and statistics share an event selector. Player records use saved results with identifiable winners and show head-to-head, events and recorded civilization picks.
 
-For a VPS that cannot reach Telegram directly, use the standalone [Apps Script relay](ops/telegram-relay/README.md). Setting its URL and signing secret selects that transport for admin-created prediction polls.
+Admin prediction polls use the signed [Apps Script relay](ops/telegram-relay/README.md). Set the bot token and fixed chat ID in Apps Script Script Properties, and set the relay URL, signing secret and separate incoming webhook secret in the protected Go runtime environment. Run the signed connectivity and bot identity checks before coordinating a webhook cutover. Public prediction history shows each participant's choices after voting closes.
+
+The `sync` command refreshes public ranked ratings from AoE4 World. Use `civ-sync -player <AoE4 World ID>` to refresh an individual player's civilization statistics.
 
 ## Artwork
 

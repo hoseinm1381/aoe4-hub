@@ -59,12 +59,6 @@
   <p>{{.StatMatches}} {{tr .Lang "recorded tournament results"}}</p></div>
   <img src="/static/icons/trophy.png" width="90" height="90" alt="">
 </section>
-<form method="get" action="/stats" class="panel match-filters">
-  <label>{{tr .Lang "Tournament"}} <select name="event">
-    <option value="">{{tr .Lang "All tournaments"}}</option>{{range .Events}}<option value="{{.ID}}"{{if eq $.Event.ID .ID}} selected{{end}}>{{.Name}}</option>{{end}}
-  </select></label>
-  <button class="secondary" type="submit">{{tr .Lang "Show statistics"}}</button>
-</form>
 <section class="section" id="champions">
   <div class="section-head"><h2>{{tr .Lang "Tournament champions"}}</h2><a href="/tournaments">{{tr .Lang "Tournament archive"}}</a></div>
   <div class="event-grid">
@@ -73,10 +67,19 @@
   </div>
 </section>
 <div class="split">
-  <section class="panel"><h2>{{tr .Lang "Civilizations in tournament results"}}</h2>
+  <section class="panel" id="civ-results"><h2>{{tr .Lang "Civilizations in tournament results"}}</h2>
+    <form method="get" action="/tournaments#civ-results" class="match-filters stats-sort">
+      <input type="hidden" name="view" value="stats">
+      {{if .Event.ID}}<input type="hidden" name="event" value="{{.Event.ID}}">{{end}}
+      <label>{{tr .Lang "Sort by"}} <select name="sort">
+        <option value="picks">{{tr .Lang "Pick count"}}</option>
+        <option value="winrate"{{if eq .StatSort "winrate"}} selected{{end}}>{{tr .Lang "Win rate"}}</option>
+      </select></label>
+      <button class="secondary compact" type="submit">{{tr .Lang "Apply"}}</button>
+    </form>
     {{if .CivStatistics}}<ul class="plain-list visual-stats">{{range .CivStatistics}}<li>
       <img src="{{.Flag}}" width="62" height="44" alt="" loading="lazy"><div><strong><bdi>{{tr $.Lang .Name}}</bdi></strong>
-      <small>{{.Recorded}} {{tr $.Lang "picks"}} · {{.Wins}} {{tr $.Lang "recorded wins"}}</small></div></li>{{end}}</ul>
+      <small>{{.Recorded}} {{tr $.Lang "picks"}} · {{if .Decided}}<bdi>{{percent .WinRate}}</bdi> {{tr $.Lang "win rate"}} ({{.Decided}} {{tr $.Lang "known results"}}){{else}}{{tr $.Lang "Win rate unavailable"}}{{end}}</small></div></li>{{end}}</ul>
     {{else}}<p class="muted">{{tr .Lang "No civilization picks were recorded for these results."}}</p>{{end}}
   </section>
   <section class="panel"><h2>{{tr .Lang "Maps in tournament results"}}</h2>

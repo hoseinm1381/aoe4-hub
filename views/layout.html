@@ -5,9 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=imperial2">
-<script src="/static/site.js?v=imperial2" defer></script>
-{{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial2" defer></script>{{end}}
+<link rel="stylesheet" href="/static/site.css?v=tournament-hub1">
+{{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=imperial3">{{end}}
+<script src="/static/site.js?v=imperial3" defer></script>
+{{if .Admin}}<script src="/static/admin.js?v=imperial3" defer></script>{{end}}
+{{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
 </head>
 <body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}">
 <a class="skip" href="#content">{{tr $.Lang "Skip to content"}}</a>
@@ -44,10 +46,12 @@
   {{if eq .View "home"}}{{template "home" .}}
   {{else}}
     {{if ne .View "civshop"}}<div class="page-head"><h1>{{tr .Lang .Title}}</h1>{{if and .Account.ID (or (eq .View "player") (eq .View "admin-home"))}}<a href="{{.Prefix}}/password">{{tr $.Lang "Change password"}}</a>{{end}}</div>{{end}}
-    {{if eq .View "tournaments"}}{{template "tournaments" .}}
-    {{else if eq .View "tournament"}}{{template "tournament" .}}
-    {{else if eq .View "tables"}}{{if eq .Title "Custom tournament leaderboard"}}<p class="panel context-note">{{tr .Lang "This leaderboard reflects custom community tournaments. Ranked 1v1 is shown for reference."}}</p>{{end}}{{if or (eq .Title "Custom tournament leaderboard") (eq .Title "Tournament lineups")}}{{template "search" .}}{{end}}{{if eq .Title "Predictions"}}<p><a href="/predictions" class="secondary compact">{{tr .Lang "Refresh predictions"}}</a></p>{{end}}{{template "tables" .}}
-    {{else if eq .View "tournament-stats"}}{{template "tournament-stats" .}}
+    {{if eq .View "tournament-hub"}}{{template "tournament-hub" .}}
+    {{else if eq .View "player-ranks"}}{{template "player-ranks" .}}
+    {{else if eq .View "player-record"}}{{template "player-record" .}}
+    {{else if eq .View "formats"}}{{template "formats" .}}
+    {{else if eq .View "prediction-history"}}{{template "prediction-history" .}}
+    {{else if eq .View "tables"}}{{if eq .Title "Tournament lineups"}}{{template "search" .}}{{end}}{{template "tables" .}}
     {{else if eq .View "register"}}{{template "register" .}}
     {{else if eq .View "elo"}}{{template "elo" .}}
     {{else if eq .View "civshop"}}{{template "civshop" .}}

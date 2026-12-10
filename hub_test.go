@@ -24,16 +24,16 @@ func TestPredictionPollPublishesOnce(t *testing.T) {
 	calls := 0
 	send := func(_ context.Context, poll botPoll) (string, error) {
 		calls++
-		if len(poll.Options) != 2 || poll.Options[0].Text != "One" || poll.Anonymous {
+		if len(poll.Options) != 2 || poll.Options[0].Text != "One" || poll.Question != "Who will win One vs Two?" {
 			t.Fatalf("Unexpected poll payload: %#v", poll)
 		}
 		return "telegram-test-poll", nil
 	}
 	admin := account{Name: "Owner", Role: "admin"}
-	if err := publishPrediction(context.Background(), db, admin, "match", "test", send); err != nil {
+	if err := publishPrediction(context.Background(), db, admin, "match", send); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishPrediction(context.Background(), db, admin, "match", "test", send); err == nil || calls != 1 {
+	if err := publishPrediction(context.Background(), db, admin, "match", send); err == nil || calls != 1 {
 		t.Fatal("the same match published a second poll")
 	}
 	assertInt(t, db, 1, "SELECT count(*) FROM prediction_polls WHERE status='open'")

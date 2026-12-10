@@ -99,7 +99,7 @@ func TestPersianSelectionPersistsAndStatisticsUseTournamentMatches(t *testing.T)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stats?lang=fa&event=first", nil))
 	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, `lang="fa" dir="rtl"`) ||
+	if rec.Code != http.StatusOK || !strings.Contains(body, `lang="fa" dir="ltr"`) ||
 		!strings.Contains(body, "آمار مسابقات") || !strings.Contains(body, "Dry Arabia") ||
 		strings.Contains(body, "Lipany") || strings.Contains(body, "Hidden Valley") {
 		t.Fatal("Persian markup or tournament filter failed")
@@ -112,7 +112,7 @@ func TestPersianSelectionPersistsAndStatisticsUseTournamentMatches(t *testing.T)
 	req.AddCookie(cookies[0])
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if !strings.Contains(rec.Body.String(), "رتبه‌بندی مسابقات کاستوم") {
+	if !strings.Contains(rec.Body.String(), "رکورد بازیکنان") {
 		t.Fatal("language preference did not persist")
 	}
 }

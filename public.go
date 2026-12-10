@@ -22,7 +22,18 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 			p.Events = append(p.Events, e)
 		}
 	}
-	p.RegistrationOpen, _ = a.openRegistration()
+	signup, err := currentSignup(a.db)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		a.fail(w, r, false, err)
+		return
+	}
+	var closedSignup string
+	err = a.db.QueryRow("SELECT value FROM settings WHERE key='closed_registration_name'").Scan(&closedSignup)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		a.fail(w, r, false, err)
+		return
+	}
+	p.HomeNews = homeNews(events, signup, closedSignup)
 	queries := []struct{ label, href, query string }{
 		{"Registered players", "/leaderboard", "SELECT count(*) FROM players"},
 		{"Recorded matches", "/tournaments", "SELECT count(*) FROM matches"},
@@ -40,38 +51,53 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) tournaments(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Tournaments", "tournaments", false)
+	a.tournamentHub(w, r, r.URL.Query().Get("event"), r.URL.Query().Get("view"))
+}
+
+func (a *app) tournament(w http.ResponseWriter, r *http.Request) {
+	a.tournamentHub(w, r, r.PathValue("id"), r.URL.Query().Get("view"))
+}
+
+func (a *app) tournamentHub(w http.ResponseWriter, r *http.Request, id, view string) {
+	p := a.base(r, "Tournaments", "tournament-hub", false)
 	events, err := a.getEvents(false)
 	if err != nil {
 		a.fail(w, r, false, err)
 		return
 	}
 	p.Events = events
-	a.render(w, p, 200)
-}
-
-func (a *app) tournament(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Tournament", "tournament", false)
-	id := r.PathValue("id")
-	p.Events = nil
-	e := &p.Event
-	err := a.db.QueryRow(`SELECT id,name,kind,status,starts,ends,winner,runner_up FROM tournaments
-		WHERE id=? AND status IN ('active','archived','completed')`, id).
-		Scan(&e.ID, &e.Name, &e.Kind, &e.Status, &e.Starts, &e.Ends, &e.Winner, &e.RunnerUp)
-	if errors.Is(err, sql.ErrNoRows) {
+	p.RegistrationOpen, _ = a.openRegistration()
+	for _, e := range events {
+		if e.ID == id {
+			p.Event, p.Title = e, e.Name
+			break
+		}
+	}
+	if id != "" && p.Event.ID == "" {
 		http.NotFound(w, r)
 		return
 	}
-	if err != nil {
-		a.fail(w, r, false, err)
-		return
+	if view == "stats" {
+		p.HubView, p.StatSort = "stats", r.URL.Query().Get("sort")
+		p.Title = "Tournament statistics"
+		if err := a.buildTournamentStats(&p); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
+	} else if p.Event.ID != "" && p.Event.BracketVisible() {
+		if err := a.loadPublicBracket(&p, r); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
 	}
-	matches, err := queryMatches(a.db, " WHERE m.tournament_id=? ORDER BY m.stage,m.round_no,m.rowid", id)
+	a.render(w, p, http.StatusOK)
+}
+
+func (a *app) loadPublicBracket(p *page, r *http.Request) error {
+	matches, err := queryMatches(a.db, " WHERE m.tournament_id=? ORDER BY m.stage,m.round_no,m.rowid", p.Event.ID)
 	if err != nil {
-		a.fail(w, r, false, err)
-		return
+		return err
 	}
-	p.Title = e.Name
 	p.Standings = groupStandings(matches)
 	p.StageFilter = r.URL.Query().Get("stage")
 	p.MatchFilter = r.URL.Query().Get("results")
@@ -96,17 +122,31 @@ func (a *app) tournament(w http.ResponseWriter, r *http.Request) {
 		last := len(p.Stages) - 1
 		p.Stages[last].Rows = append(p.Stages[last].Rows, presentMatch(m, account{}))
 	}
-	a.render(w, p, 200)
+	return nil
 }
 
 func (a *app) leaderboard(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Custom tournament leaderboard", "tables", false)
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	p.Query = query
-	err := a.appendTable(&p, "Tournament rating", []string{"Player", "Elo", "Matches", "Titles", "Ranked 1v1"},
-		`SELECT name,elo,matches_played,tournaments_won,CASE WHEN pc_1v1=0 THEN '—' ELSE CAST(pc_1v1 AS TEXT) END
-		FROM players WHERE instr(lower(name),lower(?))>0 ORDER BY elo DESC,name LIMIT 200`, query)
+	p := a.base(r, "Player records", "player-ranks", false)
+	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
+	p.PlayerSort = r.URL.Query().Get("sort")
+	rows, err := a.db.Query(`SELECT id,name,elo,matches_played,tournaments_won,pc_1v1
+		FROM players WHERE instr(name_key,?)>0
+		ORDER BY CASE WHEN ?='titles' THEN tournaments_won END DESC,elo DESC,tournaments_won DESC,name LIMIT 200`,
+		nameKey(p.Query), p.PlayerSort)
 	if err != nil {
+		a.fail(w, r, false, err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var player rankedPlayer
+		if err := rows.Scan(&player.ID, &player.Name, &player.Elo, &player.Matches, &player.Titles, &player.Ranked); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
+		p.PlayerRanks = append(p.PlayerRanks, player)
+	}
+	if err := rows.Err(); err != nil {
 		a.fail(w, r, false, err)
 		return
 	}
@@ -114,20 +154,21 @@ func (a *app) leaderboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) predictions(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Predictions", "tables", false)
+	p := a.base(r, "Predictions", "prediction-history", false)
 	if err := a.appendTable(&p, "Points leaderboard", []string{"Player", "Points"},
 		"SELECT name,points FROM bettors ORDER BY points DESC,name LIMIT 100"); err != nil {
 		a.fail(w, r, false, err)
 		return
 	}
-	if err := a.appendTable(&p, "Recent predictions", []string{"Player", "Choice", "Points paid", "Outcome", "Date"},
-		`SELECT b.name,CASE p.choice WHEN 0 THEN l.player1 ELSE l.player2 END,
-		CASE WHEN p.outcome='pending' THEN '—' ELSE CAST(p.payout AS TEXT) END,p.outcome,p.created
-		FROM predictions p JOIN bettors b ON b.id=p.bettor_id JOIN prediction_polls l ON l.id=p.poll_id ORDER BY p.created DESC LIMIT 50`); err != nil {
+	if err := a.loadPredictionHistory(&p, r.URL.Query().Get("person")); err != nil {
 		a.fail(w, r, false, err)
 		return
 	}
 	a.render(w, p, 200)
+}
+
+func (a *app) formats(w http.ResponseWriter, r *http.Request) {
+	a.render(w, a.base(r, "Formats & tools", "formats", false), http.StatusOK)
 }
 
 func (a *app) teamElo(w http.ResponseWriter, r *http.Request) {

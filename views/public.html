@@ -5,9 +5,8 @@
   <h1><bdi>Age of Empires IV</bdi><br><em>{{tr $.Lang "Tournament Hub"}}</em></h1>
   <p>{{tr $.Lang "Find your next match, follow the standings, and build your civilization lineup."}}</p>
   <div class="actions">
-    {{if .RegistrationOpen}}<a class="button" href="/register">{{template "icon" "clipboard-check"}} {{tr $.Lang "Register for the next event"}}</a>{{else}}<a class="button" href="/tournaments">{{template "icon" "trophy"}} {{tr $.Lang "Browse tournaments"}}</a>{{end}}
+    {{with index .HomeNews 0}}<a class="button{{if .Registration}} registration-cta{{end}}" href="{{.URL}}">{{if .Registration}}{{template "icon" "clipboard-check"}}{{else}}{{template "icon" "trophy"}}{{end}} {{tr $.Lang .Action}}</a>{{end}}
     <a class="secondary" href="/player">{{template "icon" "swords"}} {{tr $.Lang "My matches"}}</a>
-    <a class="secondary" href="/civ-shop">🪙 {{tr $.Lang "Civ Shop"}}</a>
   </div>
 </div>
 <div class="hero-side">
@@ -17,45 +16,12 @@
     <figure data-banner-cheer="Byzantines"><img src="{{civilizationFlag "Byzantines"}}" width="172" height="172" alt="Byzantines"></figure>
   </div>
   <section class="event-brief" aria-label="{{tr $.Lang "Tournament status"}}">
-    {{if .Events}}{{with index .Events 0}}<span class="status">✨ {{tr $.Lang "Active tournament"}}</span><a href="/tournament/{{.ID}}">{{.Name}}</a>{{end}}
-    {{else}}<span class="status">{{if .RegistrationOpen}}✨ {{tr $.Lang "Registration open"}}{{else}}🏰 {{tr $.Lang "Between tournaments"}}{{end}}</span>
-    <a href="{{if .RegistrationOpen}}/register{{else}}/tournaments{{end}}">{{if .RegistrationOpen}}{{tr $.Lang "See the next event"}}{{else}}{{tr $.Lang "Explore past tournaments"}}{{end}}</a>{{end}}
+    {{with index .HomeNews 0}}<span class="status">{{tr $.Lang .Status}}</span><a href="{{.StoryURL}}"><bdi>{{tr $.Lang .Title}}</bdi></a>{{end}}
   </section>
 </div>
 </section>
 
-<div class="civ-parade" aria-label="{{tr $.Lang "Civilization catalog"}}">
-  <div class="civ-parade-track">
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "English"}}" width="28" height="20" alt="">{{tr $.Lang "English"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "French"}}" width="28" height="20" alt="">{{tr $.Lang "French"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Ottomans"}}" width="28" height="20" alt="">{{tr $.Lang "Ottomans"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Byzantines"}}" width="28" height="20" alt="">{{tr $.Lang "Byzantines"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Mongols"}}" width="28" height="20" alt="">{{tr $.Lang "Mongols"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Chinese"}}" width="28" height="20" alt="">{{tr $.Lang "Chinese"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Japanese"}}" width="28" height="20" alt="">{{tr $.Lang "Japanese"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Holy Roman Empire"}}" width="28" height="20" alt="">{{tr $.Lang "Holy Roman Empire"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Abbasid Dynasty"}}" width="28" height="20" alt="">{{tr $.Lang "Abbasid Dynasty"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Rus"}}" width="28" height="20" alt="">{{tr $.Lang "Rus"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Malians"}}" width="28" height="20" alt="">{{tr $.Lang "Malians"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Delhi Sultanate"}}" width="28" height="20" alt="">{{tr $.Lang "Delhi Sultanate"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Ayyubids"}}" width="28" height="20" alt="">{{tr $.Lang "Ayyubids"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Knights Templar"}}" width="28" height="20" alt="">{{tr $.Lang "Knights Templar"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "English"}}" width="28" height="20" alt="">{{tr $.Lang "English"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "French"}}" width="28" height="20" alt="">{{tr $.Lang "French"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Ottomans"}}" width="28" height="20" alt="">{{tr $.Lang "Ottomans"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Byzantines"}}" width="28" height="20" alt="">{{tr $.Lang "Byzantines"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Mongols"}}" width="28" height="20" alt="">{{tr $.Lang "Mongols"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Chinese"}}" width="28" height="20" alt="">{{tr $.Lang "Chinese"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Japanese"}}" width="28" height="20" alt="">{{tr $.Lang "Japanese"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Holy Roman Empire"}}" width="28" height="20" alt="">{{tr $.Lang "Holy Roman Empire"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Abbasid Dynasty"}}" width="28" height="20" alt="">{{tr $.Lang "Abbasid Dynasty"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Rus"}}" width="28" height="20" alt="">{{tr $.Lang "Rus"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Malians"}}" width="28" height="20" alt="">{{tr $.Lang "Malians"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Delhi Sultanate"}}" width="28" height="20" alt="">{{tr $.Lang "Delhi Sultanate"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Ayyubids"}}" width="28" height="20" alt="">{{tr $.Lang "Ayyubids"}}</a>
-    <a class="civ-chip" href="/civ-shop"><img src="{{civilizationFlag "Knights Templar"}}" width="28" height="20" alt="">{{tr $.Lang "Knights Templar"}}</a>
-  </div>
-</div>
+{{template "home-news" .}}
 
 {{template "cards" .}}
 {{if .Events}}
@@ -64,12 +30,7 @@
   <div class="event-grid">{{range .Events}}{{template "event-card" .}}{{end}}</div>
 </section>{{end}}
 <section class="section">
-<div class="section-head"><h2>⚔️ {{tr $.Lang "Tools"}}</h2></div>
-<div class="event-grid">
-  <a class="tile tool-tile tool-civs" href="/civ-shop"><div class="tool-image"><img src="{{coinFace false}}" width="86" height="86" alt=""></div><strong>🪙 {{tr $.Lang "Civ Shop"}}</strong><span>{{tr $.Lang "Draft a lineup with Madok Coins."}}</span></a>
-  <a class="tile tool-tile tool-statistics" href="/stats"><div class="tool-image"><img src="{{civilizationFlag "Mongols"}}" width="96" height="74" alt=""><img src="{{civilizationFlag "French"}}" width="96" height="74" alt=""></div><strong>📊 {{tr .Lang "Tournament statistics"}}</strong><span>{{tr .Lang "Tournament champions"}}</span></a>
-  <a class="tile tool-tile tool-ratings" href="/team-elo"><div class="tool-image"><img src="/static/icons/swords.png" width="72" height="72" alt=""></div><strong>⚔️ {{tr $.Lang "Team Elo"}}</strong><span>{{tr $.Lang "Compare ranked ratings for up to three players."}}</span></a>
-</div>
+  <a class="tile format-entry" href="/formats"><img src="/static/icons/swords.png" width="56" height="56" alt=""><div><strong>{{tr .Lang "Formats & tools"}}</strong><span>{{tr .Lang "Civ Shop"}} · {{tr .Lang "Team Elo"}}</span></div></a>
 </section>
 
 <section class="aoe4-fun-bar" data-age-toy>
@@ -95,7 +56,7 @@
 </a>{{end}}
 
 {{define "tournaments"}}
-<div class="section-head"><p class="muted">{{tr $.Lang "Brackets, schedules, and past champions."}}</p><div class="actions"><a href="/stats#champions">👑 {{tr .Lang "Tournament champions"}}</a><a class="secondary compact" href="/register">{{tr $.Lang "Registration"}}</a></div></div>
+<div class="section-head"><p class="muted">{{tr .Lang "Brackets, schedules, and past champions."}}</p><a href="/tournaments?view=stats#champions">{{tr .Lang "Tournament champions"}}</a></div>
 <div class="event-grid">{{range .Events}}{{template "event-card" .}}{{else}}<div class="panel empty">{{tr $.Lang "No tournaments to show."}}</div>{{end}}</div>
 {{end}}
 
@@ -104,14 +65,18 @@
 <span class="status">{{tr $.Lang (label .Event.Status)}}</span><span>{{tr $.Lang (label .Event.Kind)}}</span>{{if .Event.Starts}}<span>{{.Event.Starts}}{{if .Event.Ends}} to {{.Event.Ends}}{{end}}</span>{{end}}
 {{if .Event.Winner}}<strong>👑 {{tr .Lang "Champion"}} · <bdi>{{.Event.Winner}}</bdi></strong>{{end}}
 {{if .Event.RunnerUp}}<span>🥈 {{tr .Lang "Runner-up"}} · <bdi>{{.Event.RunnerUp}}</bdi></span>{{end}}
-<a href="/stats?event={{.Event.ID}}">📊 {{tr .Lang "Show statistics"}}</a>
+{{if .Event.GroupURL}}<a href="{{.Event.GroupURL}}">{{tr .Lang "Open event group"}}</a>{{end}}
 </div>
+{{if and .Event.GroupURL (not .Event.Matches)}}
+  {{if not .Event.Winner}}<p class="panel">{{tr .Lang "Follow the event in its group."}}</p>{{end}}
+{{else if .Event.BracketVisible}}
 {{if .Standings}}<section class="panel"><h2>🏆 {{tr $.Lang "Standings"}}</h2><div class="table-wrap" tabindex="0" role="region" aria-label="{{tr $.Lang "Standings"}}"><table>
 <thead><tr><th scope="col">{{tr $.Lang "Stage"}}</th><th scope="col">{{tr $.Lang "Player"}}</th><th scope="col">{{tr $.Lang "Wins"}}</th><th scope="col">{{tr $.Lang "Losses"}}</th><th scope="col">{{tr $.Lang "Game difference"}}</th></tr></thead>
 <tbody>{{range .Standings}}<tr><td>{{.Stage}}</td><td>{{.Name}}</td><td>{{.Wins}}</td><td>{{.Losses}}</td><td>{{.Difference}}</td></tr>{{end}}</tbody>
 </table></div></section>{{end}}
 <section class="section"><h2>⚔️ {{tr $.Lang "Matches"}}</h2>
-{{if .StageNames}}<form method="get" class="panel match-filters">
+{{if .StageNames}}<form method="get" action="/tournaments" class="panel match-filters">
+  <input type="hidden" name="event" value="{{.Event.ID}}">
   <label>{{tr .Lang "Stage"}}<select name="stage"><option value="">{{tr .Lang "All stages"}}</option>{{range .StageNames}}<option{{if eq . $.StageFilter}} selected{{end}}>{{.}}</option>{{end}}</select></label>
   <label>{{tr .Lang "Match status"}}<select name="results"><option value="">{{tr .Lang "All results"}}</option>
     <option value="played"{{if eq .MatchFilter "played"}} selected{{end}}>{{tr .Lang "Played"}}</option>
@@ -123,6 +88,7 @@
 {{range .Rows}}<div class="fixture"><div><strong>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}}</strong><span class="vs">vs</span><strong>{{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</strong></div>
 <div><span>{{.Format}} · {{tr $.Lang .DisplayStatus}}</span>{{if .Scores}}<strong>{{.Scores}}</strong>{{else if .Winner}}<strong>{{.Winner}}</strong>{{end}}</div></div>{{end}}</section>
 {{else}}<p class="muted">{{tr $.Lang "No matches have been recorded for this tournament."}}</p>{{end}}</div></section>
+{{else}}<p class="panel">{{tr .Lang "Fixtures have not been published yet."}}</p>{{end}}
 {{end}}
 
 {{define "register"}}

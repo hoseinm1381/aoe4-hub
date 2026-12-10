@@ -1,0 +1,61 @@
+{{define "match-filters"}}
+<form method="get" class="panel match-filters">
+  <label>{{tr $.Lang "Match status"}}<select name="filter">
+    <option value="">{{tr $.Lang "All matches"}}</option>
+    <option value="review"{{if eq .MatchFilter "review"}} selected{{end}}>{{tr $.Lang "Needs review"}}</option>
+    <option value="active"{{if eq .MatchFilter "active"}} selected{{end}}>{{tr $.Lang "Active tournament"}}</option>
+    <option value="archive"{{if eq .MatchFilter "archive"}} selected{{end}}>{{tr $.Lang "Archived results"}}</option>
+  </select></label>
+  <label>{{tr $.Lang "Player, stage or match ID"}}<input type="search" name="q" value="{{.Query}}"></label>
+  <button type="submit" class="secondary">{{template "icon" "search"}} {{tr $.Lang "Filter matches"}}</button>
+</form>
+{{end}}
+
+{{define "admin-settings"}}
+<section class="panel integration-status">
+  <div>
+    <h2>{{template "icon" "git-pull-request"}} Telegram predictions</h2>
+    <p class="muted">Polls are published from the match manager when the Telegram connection is configured.</p>
+  </div>
+  <span class="status">{{.TelegramStatus}}</span>
+</section>
+
+<div class="admin-settings-grid">
+  <section class="panel">
+    <h2>🪙 {{tr .Lang "Civ Shop settings"}}</h2>
+    <form method="post" action="{{.Prefix}}/settings" class="fields">
+      <div class="inline-fields">{{range .DraftBudgets}}{{if .Coins}}<label>{{tr $.Lang .Name}}<input name="{{.Name}}" type="number" min="5" max="999" value="{{.Coins}}" required></label>{{end}}{{end}}</div>
+      <label class="checkbox"><input type="checkbox" name="paused" value="1"{{if .DraftPaused}} checked{{end}}> {{tr .Lang "Pause tournament lineup submissions"}}</label>
+      <button name="action" value="draft">💾 {{tr .Lang "Save Civ Shop settings"}}</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>🛡️ {{tr $.Lang "Civilization catalog"}}</h2>
+    <form method="post" action="{{.Prefix}}/settings" class="fields" data-civ-editor>
+      <label>{{tr $.Lang "Name"}}<input name="name" list="civ-catalog" maxlength="80" required data-civ-name-input placeholder="Select or type civilization..."></label>
+      <datalist id="civ-catalog">{{range .Civs}}<option value="{{.Name}}" data-tier="{{.Tier}}" data-cost="{{.Cost}}">{{.Tier}} · {{.Cost}} {{tr $.Lang "coins"}}</option>{{end}}</datalist>
+      <div class="inline-fields">
+        <label>{{tr $.Lang "Tier"}}<input name="tier" maxlength="30" data-civ-tier-input placeholder="S, A, B, C, D"></label>
+        <label>{{tr $.Lang "Base coin cost"}}<input name="cost" type="number" min="0" max="20" value="0" required data-civ-cost-input></label>
+      </div>
+      <label class="checkbox"><input name="enabled" value="1" type="checkbox" checked> {{tr $.Lang "Enabled"}}</label>
+      <button name="action" value="civ">💾 {{tr $.Lang "Save civilization"}}</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>🗺️ {{tr $.Lang "Map catalog"}}</h2>
+    <form method="post" action="{{.Prefix}}/settings" class="fields">
+      <label>{{tr $.Lang "Map ID"}}<input name="id" maxlength="40" required placeholder="e.g. dry_arabia"></label>
+      <label>{{tr $.Lang "Name"}}<input name="name" maxlength="80" required placeholder="e.g. Dry Arabia"></label>
+      <div class="inline-fields">
+        <label>{{tr $.Lang "Category"}}<select name="category"><option>Land</option><option>Water</option><option>Hybrid</option></select></label>
+        <label>{{tr $.Lang "Status"}}<select name="status"><option value="active">{{tr $.Lang "Active"}}</option><option value="inactive">{{tr $.Lang "Inactive"}}</option></select></label>
+      </div>
+      <button name="action" value="map">💾 {{tr $.Lang "Save map"}}</button>
+    </form>
+  </section>
+</div>
+{{template "tables" .}}
+{{end}}

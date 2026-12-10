@@ -33,8 +33,9 @@ type table struct {
 }
 type event struct {
 	ID, Name, Kind, Status, Starts, Ends, Winner, RunnerUp, Notes string
-	Lang                                                          string
+	Lang, GroupURL                                                string
 	Matches                                                       int
+	Featured, FixturesPublished                                   bool
 }
 type shownMatch struct {
 	matchState
@@ -93,6 +94,12 @@ type page struct {
 	CivStatistics, MapStatistics                                      []tournamentStat
 	StageFilter                                                       string
 	StageNames                                                        []string
+	HubView, StatSort, PlayerSort, Predictor                          string
+	HomeNews                                                          []hubNews
+	PlayerRanks                                                       []rankedPlayer
+	PlayerRecord                                                      playerRecord
+	Predictors                                                        []predictionParticipant
+	PredictionTable                                                   table
 }
 
 func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
@@ -124,7 +131,7 @@ func (a *app) base(r *http.Request, title, view string, admin bool) page {
 	p.Lang, p.Direction, p.LocaleLabel = locale(r), "ltr", "فارسی"
 	target := "fa"
 	if p.Lang == "fa" {
-		p.Direction, p.LocaleLabel, target = "rtl", "English", "en"
+		p.LocaleLabel, target = "English", "en"
 	}
 	p.LocaleURL = localeLink(r, p.Prefix, target)
 	if a.publicHost != "" {
@@ -146,12 +153,9 @@ func (a *app) base(r *http.Request, title, view string, admin bool) page {
 func navigation(path, prefix string, admin bool) []navLink {
 	items := []navLink{
 		{Label: "Tournaments", Href: "/tournaments", Icon: "trophy"},
-		{Label: "Registration", Href: "/register", Icon: "clipboard-check"},
-		{Label: "Leaderboard", Href: "/leaderboard", Icon: "chart-no-axes-column"},
-		{Label: "Civ Shop", Href: "/civ-shop", Icon: "shield"},
+		{Label: "Player records", Href: "/leaderboard", Icon: "users"},
 		{Label: "Predictions", Href: "/predictions", Icon: "list-checks"},
-		{Label: "Stats", Href: "/stats", Icon: "chart-no-axes-column"},
-		{Label: "Team Elo", Href: "/team-elo", Icon: "users"},
+		{Label: "Formats & tools", Href: "/formats", Icon: "settings"},
 	}
 	if admin {
 		items = []navLink{
@@ -164,7 +168,9 @@ func navigation(path, prefix string, admin bool) []navLink {
 	}
 	for i := range items {
 		item := &items[i]
-		item.Current = path == item.Href || (!admin && item.Href == "/tournaments" && strings.HasPrefix(path, "/tournament/"))
+		item.Current = path == item.Href || (!admin && (item.Href == "/tournaments" && (strings.HasPrefix(path, "/tournament/") || path == "/register") ||
+			item.Href == "/leaderboard" && strings.HasPrefix(path, "/players/") ||
+			item.Href == "/formats" && (path == "/civ-shop" || path == "/team-elo")))
 		item.Href = prefix + item.Href
 	}
 	return items
@@ -216,6 +222,8 @@ func (a *app) routes() http.Handler {
 	public.HandleFunc("GET /tournaments", a.tournaments)
 	public.HandleFunc("GET /tournament/{id}", a.tournament)
 	public.HandleFunc("GET /leaderboard", a.leaderboard)
+	public.HandleFunc("GET /players/{id}", a.publicPlayer)
+	public.HandleFunc("GET /formats", a.formats)
 	public.HandleFunc("GET /predictions", a.predictions)
 	public.HandleFunc("GET /stats", a.stats)
 	public.HandleFunc("GET /register", a.registerPage)
@@ -366,7 +374,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
 	var hash string
 	var force, legacy bool
 	err := a.db.QueryRow(`SELECT a.id,a.password_hash,a.must_change,a.legacy_pin FROM accounts a LEFT JOIN players p ON a.player_id=p.id
-		WHERE a.role=? AND (a.username=? OR (a.username=p.name AND p.name_key=?))
+		WHERE a.role=? AND (a.username=? OR ((a.username=p.name OR a.username LIKE 'player:%') AND p.name_key=?))
 		AND (p.id IS NULL OR lower(p.status) NOT IN ('inactive','banned'))
 		ORDER BY a.username=? DESC LIMIT 1`, role, user, nameKey(user), user).Scan(&id, &hash, &force, &legacy)
 	if legacy {
@@ -503,11 +511,18 @@ func statusLabel(s string) string {
 func countText(n int) string { return strconv.Itoa(n) }
 
 func (a *app) getEvents(all bool) ([]event, error) {
-	q := `SELECT t.id,t.name,t.kind,t.status,t.starts,t.ends,t.winner,t.runner_up,t.notes,(SELECT count(*) FROM matches WHERE tournament_id=t.id) FROM tournaments t`
+	q := `SELECT t.id,t.name,t.kind,t.status,t.starts,t.ends,t.winner,t.runner_up,t.notes,
+		(SELECT count(*) FROM matches WHERE tournament_id=t.id),COALESCE(g.value,''),
+		COALESCE(f.value=t.id,0),COALESCE(b.value='1',0)
+		FROM tournaments t
+		LEFT JOIN settings g ON g.key='event_group:'||t.id
+		LEFT JOIN settings b ON b.key='event_bracket:'||t.id
+		LEFT JOIN settings f ON f.key='featured_tournament'
+		LEFT JOIN settings r ON r.key='registration_event'`
 	if !all {
-		q += " WHERE t.status IN ('active','archived','completed')"
+		q += " WHERE t.status IN ('active','archived','completed') OR f.value=t.id OR r.value=t.id OR b.value='1'"
 	}
-	q += " ORDER BY t.status='active' DESC,t.starts DESC,t.name"
+	q += " ORDER BY COALESCE(f.value=t.id,0) DESC,t.status='active' DESC,t.starts DESC,t.name"
 	rows, err := a.db.Query(q)
 	if err != nil {
 		return nil, err
@@ -516,7 +531,8 @@ func (a *app) getEvents(all bool) ([]event, error) {
 	var events []event
 	for rows.Next() {
 		var e event
-		if err := rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Status, &e.Starts, &e.Ends, &e.Winner, &e.RunnerUp, &e.Notes, &e.Matches); err != nil {
+		if err := rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Status, &e.Starts, &e.Ends, &e.Winner, &e.RunnerUp, &e.Notes,
+			&e.Matches, &e.GroupURL, &e.Featured, &e.FixturesPublished); err != nil {
 			return nil, err
 		}
 		events = append(events, e)

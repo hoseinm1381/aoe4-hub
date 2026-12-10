@@ -44,8 +44,8 @@ func validPassword(hash, secret string) bool {
 
 func setAccount(db *sql.DB, username, password, player string, force bool) error {
 	username = strings.TrimSpace(username)
-	if len(username) < 2 || len(username) > 100 || len(password) < 12 || len(password) > 256 {
-		return errors.New("usernames require 2–100 bytes and passwords require 12–256 bytes")
+	if len(username) < 2 || len(username) > 100 || len(password) < 4 || len(password) > 256 {
+		return errors.New("usernames require 2–100 bytes and passwords require 4–256 bytes")
 	}
 	role := "admin"
 	var playerID any

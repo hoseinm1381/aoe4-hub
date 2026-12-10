@@ -213,7 +213,16 @@ func (a *app) tournamentAction(w http.ResponseWriter, r *http.Request, who accou
 	}
 	verb, id := r.Form.Get("action"), r.PathValue("id")
 	message := "Tournament updated."
-	if err := changeTournament(a.db, who, id, verb); err != nil {
+	var err error
+	switch verb {
+	case "save_group":
+		err = saveEventGroup(a.db, who, id, r.Form.Get("group_url"))
+	case "finish_group_event":
+		err = finishGroupEvent(a.db, who, id, r.Form.Get("winner"), r.Form.Get("runner_up"))
+	default:
+		err = changeTournament(a.db, who, id, verb)
+	}
+	if err != nil {
 		message = businessError(err)
 	}
 	redirect(w, r, a.adminPrefix()+"/tournaments", message)
@@ -233,9 +242,24 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 		return err
 	}
 	switch verb {
+	case "feature":
+		if err := featureEvent(tx, id); err != nil {
+			return err
+		}
+	case "unfeature":
+		if _, err := tx.Exec("DELETE FROM settings WHERE key='featured_tournament' AND value=?", id); err != nil {
+			return err
+		}
 	case "open_registration":
 		if status != "draft" && status != "registration" {
 			return errors.New("registration can be opened on a draft tournament")
+		}
+		var published bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM settings WHERE key='event_bracket:'||? AND value='1')", id).Scan(&published); err != nil {
+			return err
+		}
+		if published {
+			return errors.New("Hide the published bracket before reopening registration.")
 		}
 		if _, err := tx.Exec("UPDATE tournaments SET status='registration' WHERE id=?", id); err != nil {
 			return err
@@ -246,15 +270,40 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 		if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_window'"); err != nil {
 			return err
 		}
+		if err := featureEvent(tx, id); err != nil {
+			return err
+		}
 	case "close_registration":
 		if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_event' AND value=?", id); err != nil {
 			return err
 		}
-	case "activate":
-		if status != "draft" && status != "registration" {
-			return errors.New("only a draft or registration tournament can start")
+		if status == "registration" {
+			if err := featureEvent(tx, id); err != nil {
+				return err
+			}
 		}
-		if matches == 0 {
+	case "publish_bracket", "activate", "start_group_event":
+		if status != "draft" && status != "registration" {
+			return errors.New("Only a draft or registration tournament can publish fixtures or start.")
+		}
+		if verb == "publish_bracket" {
+			var open bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM settings WHERE key='registration_event' AND value=?)", id).Scan(&open); err != nil {
+				return err
+			}
+			if open {
+				return errors.New("Close registration before publishing the bracket.")
+			}
+		}
+		if verb == "start_group_event" {
+			var linked bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM settings WHERE key='event_group:'||? AND value<>'')", id).Scan(&linked); err != nil {
+				return err
+			}
+			if !linked || matches != 0 {
+				return errors.New("Group-only events need a group link and an empty bracket.")
+			}
+		} else if matches == 0 {
 			roster, err := approvedRoster(tx, id)
 			if err != nil {
 				return err
@@ -274,10 +323,26 @@ func changeTournament(db *sql.DB, who account, id, verb string) error {
 				return err
 			}
 		}
+		if err := featureEvent(tx, id); err != nil {
+			return err
+		}
+		if verb == "publish_bracket" {
+			if err := setEventSetting(tx, "event_bracket:"+id, "1"); err != nil {
+				return err
+			}
+			break
+		}
 		if _, err := tx.Exec("UPDATE tournaments SET status='active',starts=CASE WHEN starts='' THEN date('now') ELSE starts END WHERE id=?", id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("DELETE FROM settings WHERE key='registration_event' AND value=?", id); err != nil {
+			return err
+		}
+	case "unpublish_bracket":
+		if status != "draft" && status != "registration" {
+			return errors.New("A tournament in progress keeps its public fixtures.")
+		}
+		if err := setEventSetting(tx, "event_bracket:"+id, ""); err != nil {
 			return err
 		}
 	case "playoffs":
@@ -494,7 +559,24 @@ func changeSignupNamed(db *sql.DB, who account, action, name string) error {
 			return err
 		}
 	case "close":
+		target, err := currentSignup(tx)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if target.Window != "" {
+			if err := setEventSetting(tx, "closed_registration_name", target.Name); err != nil {
+				return err
+			}
+		} else if target.ID != "" {
+			if err := featureEvent(tx, target.ID); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec("DELETE FROM settings WHERE key IN ('registration_window','registration_event')"); err != nil {
+			return err
+		}
+	case "clear_home_update":
+		if err := setEventSetting(tx, "closed_registration_name", ""); err != nil {
 			return err
 		}
 	default:
@@ -675,11 +757,10 @@ func updatePlayer(db *sql.DB, who account, id string, rating int, status string)
 func (a *app) adminSettings(w http.ResponseWriter, r *http.Request, who account) {
 	p := a.base(r, "Catalogs and integrations", "admin-settings", true)
 	p.TelegramStatus = "Setup required"
-	if config, err := botConfig(); err == nil {
-		p.TelegramStatus = "Direct Telegram configured"
-		if config.relay.endpoint != "" {
-			p.TelegramStatus = "Apps Script relay configured"
-		}
+	if _, err := botConfig(); err == nil {
+		p.TelegramStatus = "Apps Script relay configured"
+	} else if relay, err := configuredRelay(); err == nil && relay.endpoint != "" {
+		p.TelegramStatus = "Relay configured · awaiting webhook"
 	}
 	p.RegistrationOpen, p.Event = a.openRegistration()
 	var err error
