@@ -1018,6 +1018,23 @@ tbody tr:last-child td { border-bottom: 0; }
 .fixture div + div { justify-content: space-between; color: var(--muted); font-size: 0.86rem; margin-top: 5px; }
 .fixture div + div strong { color: var(--gold-deep); font-weight: 850; }
 .match-panel > header { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+.match-panel { scroll-margin-block-start: 100px; }
+.match-panel:target { outline: 2px solid var(--gold); outline-offset: 3px; }
+.match-panel[data-result-state="disputed"] > header .status { background: var(--crimson-soft); color: var(--crimson); }
+.match-panel[data-result-state="waiting_confirmation"] > header .status { background: var(--gold-soft); color: var(--gold-deep); }
+.match-report-list { display: grid; gap: 6px; margin-block: 12px; }
+.match-report-list > div { padding: 8px 12px; border-inline-start: 3px solid var(--edge); background: var(--surface-soft); }
+.match-panel[data-result-state="disputed"] .match-report-list > div { border-inline-start-color: var(--crimson); }
+.match-report-list p { margin: 0; }
+.match-result-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: .88rem; }
+.match-result-editor { margin-block: 12px; }
+.match-result-editor summary { color: var(--gold-deep); font-weight: 800; cursor: pointer; padding-block: 8px; }
+.match-result-editor form { margin-block-start: 6px; }
+.match-winner { display: flex; flex-wrap: wrap; gap: 8px; min-inline-size: 0; border: 0; margin: 0; padding: 0; }
+.match-winner legend { margin-block-end: 6px; font-weight: 750; }
+.match-winner label { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 8px; cursor: pointer; }
+.match-winner label:has(input:checked) { border-color: var(--gold); background: var(--gold-soft); }
+.match-winner input { inline-size: 18px; block-size: 18px; min-block-size: 0; margin: 0; accent-color: var(--gold); }
 .vs {
   display: inline-grid;
   place-items: center;

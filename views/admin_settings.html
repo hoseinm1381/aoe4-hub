@@ -4,6 +4,7 @@
     <option value="">{{tr $.Lang "All matches"}}</option>
     <option value="review"{{if eq .MatchFilter "review"}} selected{{end}}>{{tr $.Lang "Needs review"}}</option>
     <option value="active"{{if eq .MatchFilter "active"}} selected{{end}}>{{tr $.Lang "Active tournament"}}</option>
+    <option value="unreported"{{if eq .MatchFilter "unreported"}} selected{{end}}>{{tr $.Lang "Awaiting first report"}}</option>
     <option value="archive"{{if eq .MatchFilter "archive"}} selected{{end}}>{{tr $.Lang "Archived results"}}</option>
   </select></label>
   <label>{{tr $.Lang "Player, stage or match ID"}}<input type="search" name="q" value="{{.Query}}"></label>

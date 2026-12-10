@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +43,7 @@ func (a *app) adminMatches(w http.ResponseWriter, r *http.Request, who account) 
 	_, botErr := botConfig()
 	p.BotReady = botErr == nil
 	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
+	p.ResultFocus = r.URL.Query().Get("result")
 	p.MatchFilter = r.URL.Query().Get("filter")
 	if p.MatchFilter == "" && p.Query == "review" {
 		p.MatchFilter, p.Query = "review", ""
@@ -52,6 +54,8 @@ func (a *app) adminMatches(w http.ResponseWriter, r *http.Request, who account) 
 		query += " AND t.status='active' AND m.status IN ('waiting_confirmation','disputed')"
 	case "active":
 		query += " AND t.status='active'"
+	case "unreported":
+		query += " AND t.status='active' AND m.status IN ('pending','active','in_progress') AND m.player1_id IS NOT NULL AND m.player2_id IS NOT NULL"
 	case "archive":
 		query += " AND (t.status IN ('archived','completed') OR m.status='archived')"
 	default:
@@ -83,11 +87,12 @@ func (a *app) adminMatch(w http.ResponseWriter, r *http.Request, who account) {
 		http.Error(w, "Invalid form", 400)
 		return
 	}
+	id := r.PathValue("id")
 	message := "Match updated."
-	if err := saveResult(a.db, who, r.PathValue("id"), r.Form.Get("action"), resultFrom(r)); err != nil {
+	if err := saveResult(a.db, who, id, r.Form.Get("action"), resultFrom(r)); err != nil {
 		message = businessError(err)
 	}
-	redirect(w, r, a.adminPrefix()+"/matches", message)
+	redirectToResult(w, r, a.adminPrefix()+"/matches", id, url.Values{"q": {id}, "result": {id}}, message)
 }
 
 func (a *app) tournamentForm(r *http.Request) (page, error) {

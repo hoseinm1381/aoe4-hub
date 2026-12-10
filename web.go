@@ -41,11 +41,16 @@ type event struct {
 }
 type shownMatch struct {
 	matchState
-	DisplayStatus                  string
-	CanReport, CanReview, CanReset bool
-	Scores, Proposed               string
-	OpponentContact                string
-	BudgetDraft, DraftReady        bool
+	DisplayStatus, Scores, OpponentContact, ResultRevision string
+	CanReport, CanReview, CanReset, CanEditDetails         bool
+	BudgetDraft, DraftReady, HasFormScore                  bool
+	ResultMax                                              int
+	ResultForm                                             resultReport
+	Reports                                                []shownReport
+}
+type shownReport struct {
+	Player, Score string
+	resultReport
 }
 type stageView struct {
 	Name string
@@ -108,7 +113,7 @@ type page struct {
 	ArchiveMatches, ActiveMatches, ArchivePage, ArchivePages          int
 	ArchivePrevious, ArchiveNext                                      int
 	ShowArchive                                                       bool
-	DraftReturn                                                       string
+	DraftReturn, ResultFocus                                          string
 }
 
 func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {

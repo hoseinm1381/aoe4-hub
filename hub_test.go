@@ -89,6 +89,86 @@ func TestMatchConfirmationSettlesExactlyOnce(t *testing.T) {
 	assertInt(t, db, 1000, "SELECT points FROM bettors WHERE id='voter'")
 }
 
+func TestCounterReportsAndAdminResultCorrection(t *testing.T) {
+	db := testDatabase(t)
+	if _, err := db.Exec(`INSERT INTO players(id,name,name_key) VALUES(1,'One','one'),(2,'Two','two');
+		INSERT INTO tournaments(id,name,kind,status) VALUES('event','Test tournament','league','active');
+		INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id)
+		VALUES('match','event','League','BO1','One','Two',1,2),('manual','event','League','BO1','One','Two',1,2);
+		INSERT INTO civs(name) VALUES('English'),('French');
+		INSERT INTO maps VALUES('map','Dry Arabia','','');
+		INSERT INTO prediction_polls VALUES('poll','match','One','Two',0.5,0.5,'open');
+		INSERT INTO bettors VALUES('voter','Voter','',1000,'today');
+		INSERT INTO predictions VALUES('poll','voter',0,0,'pending','today');`); err != nil {
+		t.Fatal(err)
+	}
+	first := account{Name: "One", Role: "player", Player: 1}
+	second := account{Name: "Two", Role: "player", Player: 2}
+	admin := account{Name: "Admin", Role: "admin"}
+	alice := resultReport{Score1: 1, Civ1: "English"}
+	bob := resultReport{Score2: 1, Civ2: "French"}
+	save := func(who account, id, action string, report resultReport) {
+		t.Helper()
+		if err := saveResult(db, who, id, action, report); err != nil {
+			t.Fatal(err)
+		}
+	}
+	match := func() matchState {
+		t.Helper()
+		var m matchState
+		if err := m.scan(db.QueryRow(matchQuery + " WHERE m.id='match'")); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	save(first, "match", "report", alice)
+	stale := resultRevision(match().Proposal)
+	alice.Map = "Dry Arabia"
+	save(first, "match", "report", alice)
+	if err := saveResult(db, second, "match", "confirm", resultReport{Revision: stale}); err == nil {
+		t.Fatal("confirmation accepted an older report")
+	}
+	save(second, "match", "report", bob)
+	view := presentMatch(match(), admin)
+	if view.Status != "disputed" || len(view.Reports) != 2 || view.Reports[0].Player != "One" || view.Reports[1].Score != "0–1" {
+		t.Fatalf("admin did not receive both reports: %#v", view.Reports)
+	}
+	assertInt(t, db, 0, "SELECT sum(matches_played) FROM players")
+	bob.Score1, bob.Score2 = 1, 0
+	save(second, "match", "report", bob)
+	if m := match(); m.Status != "settled" || m.Civ1 != "English" || m.Civ2 != "French" || m.Map != "Dry Arabia" {
+		t.Fatalf("matching reports did not settle with merged details: %#v", m)
+	}
+	assertInt(t, db, 1050, "SELECT points FROM bettors WHERE id='voter'")
+
+	before := match()
+	save(admin, "match", "report", resultReport{Score1: 1, Civ1: "French", Civ2: "French", Map: "Dry Arabia"})
+	if m := match(); m.Civ1 != "French" || m.Shift1 != before.Shift1 {
+		t.Fatal("metadata correction changed the stored rating adjustment")
+	}
+	save(admin, "match", "report", resultReport{Score2: 1, Civ1: "French", Civ2: "English", Map: "Dry Arabia"})
+	assertInt(t, db, 984, "SELECT elo FROM players WHERE id=1")
+	assertInt(t, db, 1, "SELECT matches_played FROM players WHERE id=1")
+	assertInt(t, db, 950, "SELECT points FROM bettors WHERE id='voter'")
+
+	if _, err := db.Exec("INSERT INTO settings VALUES('budget_draft:event','hekyr')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveResult(db, first, "manual", "report", alice); err == nil {
+		t.Fatal("a player reported a budget match without its draft")
+	}
+	save(admin, "manual", "report", resultReport{Score1: 1, Civ1: "English", Civ2: "French", Map: "Dry Arabia"})
+	assertInt(t, db, 1, "SELECT count(*) FROM matches WHERE id='manual' AND status='settled' AND civ1='English'")
+
+	if _, err := db.Exec("UPDATE tournaments SET status='archived' WHERE id='event'"); err != nil {
+		t.Fatal(err)
+	}
+	save(admin, "match", "details", resultReport{Score1: 1, Civ1: "English", Civ2: "English", Map: "Dry Arabia"})
+	if m := match(); m.Score2 != 1 || m.Civ1 != "English" {
+		t.Fatal("archive correction did not preserve the score")
+	}
+}
+
 func assertInt(t *testing.T, db *sql.DB, want int, query string) {
 	t.Helper()
 	var n int

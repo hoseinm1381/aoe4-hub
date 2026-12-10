@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=match-draft2">
+<link rel="stylesheet" href="/static/site.css?v=match-results1">
 {{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=imperial3">{{end}}
 <script src="/static/site.js?v=imperial3" defer></script>
 {{if .Admin}}<script src="/static/admin.js?v=imperial3" defer></script>{{end}}
@@ -132,36 +132,71 @@
 {{if not .Matches}}<section class="panel"><p class="muted">{{if $.ShowArchive}}{{tr $.Lang "No archived matches."}}{{else if not $.Admin}}{{tr $.Lang "No current matches."}}{{else}}{{tr $.Lang "No matches to show."}}{{end}}</p></section>{{end}}
 <div class="match-list">
 {{range .Matches}}
-<article class="panel match-panel">
+<article class="panel match-panel" id="match-{{.ID}}" data-result-state="{{.Status}}">
   {{if .OpponentContact}}<a href="{{.OpponentContact}}" rel="noreferrer">{{tr $.Lang "Contact opponent"}} · Telegram</a>{{end}}
   <header><div><small>{{if .EventName}}<bdi>{{.EventName}}</bdi> · {{end}}<bdi>{{.Stage}}</bdi> · <bdi>{{.Format}}</bdi></small><h2>{{if .Player1}}<bdi>{{.Player1}}</bdi>{{else}}TBD{{end}} <span class="vs">vs</span> {{if .Player2}}<bdi>{{.Player2}}</bdi>{{else}}TBD{{end}}</h2></div><span class="status">{{tr $.Lang .DisplayStatus}}</span></header>
   {{if .Scores}}<p class="score">{{tr $.Lang "Score"}} <strong>{{.Scores}}</strong>{{if .Winner}} · {{.Winner}}{{end}}</p>{{else if .Winner}}<p>{{.Winner}}</p>{{end}}
-  {{if .Proposed}}<p>{{tr $.Lang "Proposed result"}} <strong>{{.Proposed}}</strong></p>{{end}}
+  {{if or .Civ1 .Civ2 .Map}}<p class="match-result-meta">
+    {{if .Civ1}}<span><bdi>{{.Player1}}</bdi> · <bdi>{{tr $.Lang .Civ1}}</bdi></span>{{end}}
+    {{if .Civ2}}<span><bdi>{{.Player2}}</bdi> · <bdi>{{tr $.Lang .Civ2}}</bdi></span>{{end}}
+    {{if .Map}}<span>{{tr $.Lang "Map"}} · <bdi>{{.Map}}</bdi></span>{{end}}
+  </p>{{end}}
+  {{if .Reports}}
+  {{$fixture := .}}
+  <section class="match-report-list" aria-label="{{tr $.Lang "Player reports"}}">
+    {{range .Reports}}<div><p><strong><bdi>{{.Player}}</bdi></strong> · {{tr $.Lang "Reported score"}} <bdi>{{.Score}}</bdi></p>
+    {{if or .Civ1 .Civ2 .Map}}<p class="match-result-meta">
+      {{if .Civ1}}<span><bdi>{{$fixture.Player1}}</bdi> · <bdi>{{tr $.Lang .Civ1}}</bdi></span>{{end}}
+      {{if .Civ2}}<span><bdi>{{$fixture.Player2}}</bdi> · <bdi>{{tr $.Lang .Civ2}}</bdi></span>{{end}}
+      {{if .Map}}<span>{{tr $.Lang "Map"}} · <bdi>{{.Map}}</bdi></span>{{end}}
+    </p>{{end}}</div>{{end}}
+  </section>{{end}}
   {{if .BudgetDraft}}{{if not $.Admin}}<p><a class="button compact" href="/player/match/{{.ID}}/draft">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a></p>
-  {{else if .CanReport}}<form method="post" class="actions" action="{{$.Prefix}}/match/{{.ID}}/draft/reset">
+  {{else if and .CanReport (not .CanReset)}}<form method="post" class="actions" action="{{$.Prefix}}/match/{{.ID}}/draft/reset">
     <button class="secondary compact" data-confirm="{{tr $.Lang "Reset this draft and release its civilization copies?"}}">{{tr $.Lang "Reset match draft"}}</button>
   </form>{{end}}{{end}}
   {{if .CanReview}}
   <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="actions">
-    <button name="action" value="confirm">{{tr $.Lang "Confirm result"}}</button>{{if not $.Admin}}<button class="secondary" name="action" value="dispute">{{tr $.Lang "Dispute"}}</button>{{end}}
+    <input type="hidden" name="revision" value="{{.ResultRevision}}">
+    <button name="action" value="confirm">{{tr $.Lang "Confirm result"}}</button>
   </form>{{end}}
-  {{if and (not $.ShowArchive) .CanReport (or (not .BudgetDraft) .DraftReady)}}
-  <details><summary>{{if $.Admin}}{{tr $.Lang "Enter and settle result"}}{{else}}{{tr $.Lang "Report result"}}{{end}}</summary>
-    <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="fields inline-fields">
-      <label>{{.Player1}} {{tr $.Lang "wins"}}<input type="number" min="0" max="4" name="score1" required></label>
-      <label>{{.Player2}} {{tr $.Lang "wins"}}<input type="number" min="0" max="4" name="score2" required></label>
-      {{if not .BudgetDraft}}<label>{{.Player1}} civilization<select name="civ1"><option value="">{{tr $.Lang "Choose civilization"}}</option>{{range $.Civs}}<option>{{.Name}}</option>{{end}}</select></label>
-      <label>{{.Player2}} civilization<select name="civ2"><option value="">{{tr $.Lang "Choose civilization"}}</option>{{range $.Civs}}<option>{{.Name}}</option>{{end}}</select></label>
-      <label>{{tr $.Lang "Map"}}<select name="map"><option value="">{{tr $.Lang "Choose map"}}</option>{{range $.Maps}}<option>{{.}}</option>{{end}}</select></label>{{end}}
-      <button name="action" value="report">{{if $.Admin}}{{tr $.Lang "Settle result"}}{{else}}{{tr $.Lang "Submit for confirmation"}}{{end}}</button>
+  {{if or .CanEditDetails (and (not $.ShowArchive) .CanReport (or $.Admin (not .BudgetDraft) .DraftReady))}}
+  {{$match := .}}
+  <details class="match-result-editor"{{if eq $.ResultFocus .ID}} open{{end}}>
+    <summary>{{if .CanEditDetails}}{{tr $.Lang "Edit civilizations and map"}}{{else if $.Admin}}{{if eq .Status "settled"}}{{tr $.Lang "Edit result"}}{{else}}{{tr $.Lang "Enter and settle result"}}{{end}}
+      {{else if .HasFormScore}}{{tr $.Lang "Edit my report"}}{{else if .Reports}}{{tr $.Lang "Submit my own result"}}{{else}}{{tr $.Lang "Report result"}}{{end}}</summary>
+    <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="fields">
+      {{if not .CanEditDetails}}
+      {{if eq .Format "BO1"}}
+      <fieldset class="match-winner"><legend>{{tr $.Lang "Who won?"}}</legend>
+        <label><input type="radio" name="winner_side" value="1" required{{if and .HasFormScore (gt .ResultForm.Score1 .ResultForm.Score2)}} checked{{end}}> <bdi>{{.Player1}}</bdi></label>
+        <label><input type="radio" name="winner_side" value="2" required{{if and .HasFormScore (gt .ResultForm.Score2 .ResultForm.Score1)}} checked{{end}}> <bdi>{{.Player2}}</bdi></label>
+      </fieldset>
+      {{else}}
+      <div class="inline-fields">
+        <label><bdi>{{.Player1}}</bdi> · {{tr $.Lang "wins"}}<input type="number" min="0" max="{{.ResultMax}}" name="score1"{{if .HasFormScore}} value="{{.ResultForm.Score1}}"{{end}} required></label>
+        <label><bdi>{{.Player2}}</bdi> · {{tr $.Lang "wins"}}<input type="number" min="0" max="{{.ResultMax}}" name="score2"{{if .HasFormScore}} value="{{.ResultForm.Score2}}"{{end}} required></label>
+      </div>{{end}}{{end}}
+      {{if or $.Admin (not .BudgetDraft)}}
+      <div class="inline-fields">
+        <label><bdi>{{.Player1}}</bdi> · {{tr $.Lang "Civilization"}}<select name="civ1"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Civ1}}<option selected>{{.}}</option>{{end}}{{range $.Civs}}{{if ne .Name $match.ResultForm.Civ1}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
+        <label><bdi>{{.Player2}}</bdi> · {{tr $.Lang "Civilization"}}<select name="civ2"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Civ2}}<option selected>{{.}}</option>{{end}}{{range $.Civs}}{{if ne .Name $match.ResultForm.Civ2}}<option>{{.Name}}</option>{{end}}{{end}}</select></label>
+        <label>{{tr $.Lang "Map"}}<select name="map"><option value="">{{tr $.Lang "Unknown / leave blank"}}</option>{{with .ResultForm.Map}}<option selected>{{.}}</option>{{end}}{{range $.Maps}}{{if ne . $match.ResultForm.Map}}<option>{{.}}</option>{{end}}{{end}}</select></label>
+      </div>
+      {{if and $.Admin .BudgetDraft}}<small class="muted">{{tr $.Lang "These civilizations and map are recorded in the result. Manage draft picks and copies in the draft."}}</small>{{end}}
+      {{else}}<small class="muted">{{tr $.Lang "The map and civilizations come from the completed draft."}}</small>{{end}}
+      <div class="actions">
+        {{if .CanEditDetails}}<button name="action" value="details">{{tr $.Lang "Save result details"}}</button>
+        {{else}}<button name="action" value="report">{{if $.Admin}}{{if eq .Status "settled"}}{{tr $.Lang "Save result changes"}}{{else}}{{tr $.Lang "Settle result"}}{{end}}{{else}}{{tr $.Lang "Submit my report"}}{{end}}</button>{{end}}
+      </div>
     </form>
-  </details>{{end}}
-  {{if and $.Admin $.BotReady .CanReport}}<form action="{{matchURL true $.Prefix .ID}}/poll" method="post" class="actions">
+  </details>{{else if and .CanReport .BudgetDraft (not .DraftReady)}}<p class="muted">{{tr $.Lang "Complete the draft to report a result."}}</p>{{end}}
+  {{if and $.Admin $.BotReady .CanReport (ne .Status "settled")}}<form action="{{matchURL true $.Prefix .ID}}/poll" method="post" class="actions">
     <button class="secondary compact" type="submit" data-confirm="Publish this prediction poll in the configured Telegram chat?">{{template "icon" "send"}} {{tr $.Lang "Publish Telegram poll"}}</button>
   </form>{{end}}
-  {{if .CanReset}}<form action="{{$.Prefix}}/match/{{.ID}}" method="post" class="actions">
-    <button class="secondary compact" name="action" value="reset" data-confirm="Reopen this result?">{{tr $.Lang "Reopen"}}</button>
-    <button class="secondary compact" name="action" value="unplayed" data-confirm="Mark this match unplayed?">{{tr $.Lang "Mark unplayed"}}</button>
+  {{if and $.Admin .CanReport}}<form action="{{$.Prefix}}/match/{{.ID}}" method="post" class="actions">
+    {{if .CanReset}}<button class="secondary compact" name="action" value="reset" data-confirm="{{tr $.Lang "Reopen this result?"}}">{{tr $.Lang "Reopen"}}</button>{{end}}
+    <button class="secondary compact" name="action" value="unplayed" data-confirm="{{tr $.Lang "Mark this match unplayed?"}}">{{tr $.Lang "Mark unplayed"}}</button>
   </form>{{end}}
 </article>
 {{end}}

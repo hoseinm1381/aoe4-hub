@@ -73,6 +73,7 @@
     </div>{{end}}
   </div>
   {{if .Reveal}}<p class="notice" role="status">{{tr $.Lang "Both picks are revealed. Your draft is complete."}}</p>
+  {{if .ResultURL}}<a class="button compact" href="{{.ResultURL}}">{{tr $.Lang "Report result"}}</a>{{end}}
   {{else}}<p class="muted">{{tr $.Lang "Your pick stays hidden until both captains lock in."}}</p>
   {{if .CanUndo}}<form method="post" action="{{.URL}}" class="actions">
     <input type="hidden" name="room" value="{{.RoomID}}"><button name="action" value="undo" class="secondary compact">{{tr $.Lang "Release my hidden pick"}}</button></form>{{end}}

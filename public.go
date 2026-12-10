@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -203,27 +204,49 @@ func (a *app) teamElo(w http.ResponseWriter, r *http.Request) {
 
 func presentMatch(m matchState, who account) shownMatch {
 	item := shownMatch{matchState: m, DisplayStatus: statusLabel(m.Status)}
+	series, _ := strconv.Atoi(strings.TrimPrefix(m.Format, "BO"))
+	item.ResultMax = series/2 + 1
 	if m.EventStatus == "archived" && m.Status != "settled" && m.Status != "completed" {
 		item.DisplayStatus = "Archived"
 	}
 	if m.Score1 != 0 || m.Score2 != 0 {
 		item.Scores = fmt.Sprintf("%d–%d", m.Score1, m.Score2)
 	}
-	if m.Status == "waiting_confirmation" || m.Status == "disputed" {
-		var report resultReport
-		if json.Unmarshal([]byte(m.Proposal), &report) == nil {
-			item.Proposed = fmt.Sprintf("%d–%d", report.Score1, report.Score2)
-			if report.Score1 == 0 && report.Score2 == 0 && report.Winner != "" {
-				item.Proposed = report.Winner
+	admin := who.Role == "admin"
+	if m.reviewingResult() {
+		var proposal resultProposal
+		if json.Unmarshal([]byte(m.Proposal), &proposal) == nil && m.acceptedScore(proposal.resultReport) {
+			first, second := m.Player1, m.Player2
+			if m.Reporter == m.Second {
+				first, second = second, first
 			}
+			item.Reports = append(item.Reports, showReport(first, proposal.resultReport))
+			if proposal.Counter != nil {
+				item.Reports = append(item.Reports, showReport(second, *proposal.Counter))
+			}
+			switch {
+			case admin || m.Reporter == who.Player:
+				item.ResultForm, item.HasFormScore = proposal.resultReport, true
+			case proposal.Counter != nil:
+				item.ResultForm, item.HasFormScore = *proposal.Counter, true
+			}
+			item.ResultRevision = resultRevision(m.Proposal)
 		}
 	}
-	if m.mutable() && (who.Role == "admin" || m.participant(who.Player)) {
-		item.CanReport = m.Status == "pending" || m.Status == "active" || m.Status == "in_progress" || (who.Role == "admin" && m.Status != "settled")
-		item.CanReview = (m.Status == "waiting_confirmation" && m.Reporter != who.Player) || (who.Role == "admin" && m.Status == "disputed")
-		item.CanReset = who.Role == "admin"
+	if admin && (m.Status == "settled" || m.archivedResult()) {
+		item.ResultForm, item.HasFormScore = m.result(), m.acceptedScore(m.result())
+	}
+	item.CanEditDetails = admin && m.archivedResult()
+	if m.mutable() && (admin || m.participant(who.Player)) {
+		item.CanReport = admin || draftMoveOpen(m) || m.reviewingResult()
+		item.CanReview = !admin && m.Status == "waiting_confirmation" && m.Reporter != who.Player && len(item.Reports) > 0
+		item.CanReset = admin && (m.Status == "settled" || m.reviewingResult())
 	}
 	return item
+}
+
+func showReport(player string, report resultReport) shownReport {
+	return shownReport{player, fmt.Sprintf("%d–%d", report.Score1, report.Score2), report}
 }
 
 func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
@@ -237,6 +260,7 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.ShowArchive = r.URL.Query().Get("view") == "archive"
+	p.ResultFocus = r.URL.Query().Get("result")
 	if !p.ShowArchive {
 		var err error
 		p.PlayerLineup, err = a.playerLineup(p.Account.Player)
@@ -292,7 +316,7 @@ func (a *app) dashboardMatches(p *page, pageNumber string) ([]matchState, error)
 	}
 	p.ArchiveMatches = total - p.ActiveMatches
 	if !p.ShowArchive {
-		return queryMatches(a.db, scope+" AND "+active+" ORDER BY t.name,m.round_no,m.rowid LIMIT 100", player, player)
+		return queryMatches(a.db, scope+" AND "+active+" ORDER BY (m.id=?) DESC,t.name,m.round_no,m.rowid LIMIT 100", player, player, p.ResultFocus)
 	}
 	p.ArchivePages = max(1, (p.ArchiveMatches+pageSize-1)/pageSize)
 	current, _ := strconv.Atoi(pageNumber)
@@ -316,13 +340,19 @@ func resultFrom(r *http.Request) resultReport {
 	if err2 != nil {
 		score2 = -1
 	}
-	return resultReport{Score1: score1, Score2: score2,
+	switch r.Form.Get("winner_side") {
+	case "1":
+		score1, score2 = 1, 0
+	case "2":
+		score1, score2 = 0, 1
+	}
+	return resultReport{Score1: score1, Score2: score2, Revision: r.Form.Get("revision"),
 		Civ1: r.Form.Get("civ1"), Civ2: r.Form.Get("civ2"), Map: r.Form.Get("map")}
 }
 
 func (a *app) playerMatch(w http.ResponseWriter, r *http.Request) {
 	p := a.account(r, false)
-	if p.ID == 0 || p.MustChange {
+	if p.ID == 0 || p.MustChange || p.Role != "player" {
 		http.Redirect(w, r, "/player", 303)
 		return
 	}
@@ -330,9 +360,35 @@ func (a *app) playerMatch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", 400)
 		return
 	}
-	if err := saveResult(a.db, p, r.PathValue("id"), r.Form.Get("action"), resultFrom(r)); err != nil {
-		redirect(w, r, "/player", businessError(err))
+	id, action := r.PathValue("id"), r.Form.Get("action")
+	report := resultFrom(r)
+	q := url.Values{"result": {id}}
+	if action == "confirm" && report.Revision == "" {
+		redirectToResult(w, r, "/player", id, q, "The reported result changed. Review it again before confirming.")
 		return
 	}
-	redirect(w, r, "/player", "Match updated.")
+	if err := saveResult(a.db, p, id, action, report); err != nil {
+		redirectToResult(w, r, "/player", id, q, businessError(err))
+		return
+	}
+	message := "Result reported."
+	var status string
+	if err := a.db.QueryRow("SELECT status FROM matches WHERE id=?", id).Scan(&status); err == nil {
+		switch status {
+		case "settled":
+			redirect(w, r, "/player?view=archive", "Result confirmed and recorded.")
+			return
+		case "waiting_confirmation":
+			message = "Result reported. Waiting for your opponent."
+		case "disputed":
+			message = "Reports differ. The admin can review both scores."
+		}
+	}
+	redirectToResult(w, r, "/player", id, q, message)
+}
+
+func redirectToResult(w http.ResponseWriter, r *http.Request, path, id string, query url.Values, message string) {
+	query.Set("message", message)
+	destination := url.URL{Path: path, RawQuery: query.Encode(), Fragment: "match-" + id}
+	http.Redirect(w, r, destination.String(), http.StatusSeeOther)
 }

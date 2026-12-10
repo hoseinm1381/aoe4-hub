@@ -51,7 +51,7 @@ type draftCard struct {
 
 type matchDraftView struct {
 	URL, Invite, ParticipantURL, Revision, RoomID, Map, Stage, First, Second, CurrentName string
-	EventName, EventURL                                                                   string
+	EventName, EventURL, ResultURL                                                        string
 	Observer, Live                                                                        bool
 	Practice, CanJoin, CanBan, CanPick, CanUndo, Waiting                                  bool
 	Reveal, Started, Official, Solo, CanCreate                                            bool
@@ -94,6 +94,9 @@ func (a *app) matchDraftStatus(view *shownMatch) error {
 		return nil
 	}
 	view.DraftReady = room.complete()
+	if err == nil && view.DraftReady && view.CanReport && !view.HasFormScore && view.Status != "settled" {
+		view.ResultForm.Civ1, view.ResultForm.Civ2, view.ResultForm.Map = room.Civ[0], room.Civ[1], room.Map
+	}
 	return err
 }
 
@@ -432,6 +435,9 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 		p.MatchDraft.EventName, p.MatchDraft.EventURL = m.EventName, "/tournament/"+url.PathEscape(m.Event)
 		if observe && m.participant(p.Account.Player) {
 			p.MatchDraft.ParticipantURL = "/player/match/" + url.PathEscape(m.ID) + "/draft"
+		}
+		if !observe && room.complete() && (draftMoveOpen(m) || m.reviewingResult()) {
+			p.MatchDraft.ResultURL = (&url.URL{Path: "/player", RawQuery: url.Values{"result": {m.ID}}.Encode(), Fragment: "match-" + m.ID}).String()
 		}
 	}
 	if m.ID == "" && len(room.Guest) == 0 && !room.Solo {

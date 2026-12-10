@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -21,11 +22,18 @@ type entry struct {
 type resultReport struct {
 	Score1, Score2          int
 	Civ1, Civ2, Map, Winner string
+	Revision                string `json:"-"`
+}
+
+// Keep the first report inline so pending results written by older versions still load.
+type resultProposal struct {
+	resultReport
+	Counter *resultReport `json:",omitempty"`
 }
 
 type matchState struct {
 	ID, Event, Stage, Format, Player1, Player2, Status, Winner string
-	Next, Proposal, EventStatus, EventName                     string
+	Next, Proposal, EventStatus, EventName, Civ1, Civ2, Map    string
 	First, Second, Reporter                                    int64
 	Score1, Score2, Shift1, Shift2, Side, Round                int
 	Local                                                      bool
@@ -33,11 +41,12 @@ type matchState struct {
 
 const matchQuery = `SELECT m.id,COALESCE(m.tournament_id,''),m.stage,m.format,m.player1,m.player2,m.status,m.winner,
 	COALESCE(m.next_match,''),m.proposal,COALESCE(t.status,''),COALESCE(m.player1_id,0),COALESCE(m.player2_id,0),COALESCE(m.reported_by,0),
-	m.score1,m.score2,m.shift1,m.shift2,COALESCE(m.next_side,0),m.round_no,m.created_here,COALESCE(t.name,'') FROM matches m LEFT JOIN tournaments t ON t.id=m.tournament_id`
+	m.score1,m.score2,m.shift1,m.shift2,COALESCE(m.next_side,0),m.round_no,m.created_here,COALESCE(t.name,''),m.civ1,m.civ2,m.map_name FROM matches m LEFT JOIN tournaments t ON t.id=m.tournament_id`
 
 func (m *matchState) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&m.ID, &m.Event, &m.Stage, &m.Format, &m.Player1, &m.Player2, &m.Status, &m.Winner, &m.Next, &m.Proposal, &m.EventStatus,
-		&m.First, &m.Second, &m.Reporter, &m.Score1, &m.Score2, &m.Shift1, &m.Shift2, &m.Side, &m.Round, &m.Local, &m.EventName)
+		&m.First, &m.Second, &m.Reporter, &m.Score1, &m.Score2, &m.Shift1, &m.Shift2, &m.Side, &m.Round, &m.Local, &m.EventName,
+		&m.Civ1, &m.Civ2, &m.Map)
 }
 
 func (m matchState) mutable() bool {
@@ -46,6 +55,20 @@ func (m matchState) mutable() bool {
 
 func (m matchState) participant(player int64) bool {
 	return player > 0 && (player == m.First || player == m.Second)
+}
+
+func (m matchState) result() resultReport {
+	return resultReport{Score1: m.Score1, Score2: m.Score2, Civ1: m.Civ1, Civ2: m.Civ2, Map: m.Map, Winner: m.Winner}
+}
+
+func (m matchState) archivedResult() bool {
+	return (m.EventStatus == "archived" || m.EventStatus == "completed") &&
+		(m.Status == "settled" || m.Status == "archived" || m.Status == "completed") &&
+		m.Winner != "" && !strings.EqualFold(m.Winner, "Unplayed")
+}
+
+func (m matchState) reviewingResult() bool {
+	return m.Status == "waiting_confirmation" || m.Status == "disputed"
 }
 
 func (m matchState) acceptedScore(r resultReport) bool {
@@ -71,23 +94,30 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 		return err
 	}
 	admin := who.Role == "admin"
-	if !m.mutable() || (!admin && !m.participant(who.Player)) {
+	if (!m.mutable() && !(admin && action == "details" && m.archivedResult())) ||
+		(!admin && !m.participant(who.Player)) {
 		return errors.New("this match cannot be updated")
 	}
+	detail := ""
 	switch action {
 	case "report":
-		if !admin && m.Status != "pending" && m.Status != "active" && m.Status != "in_progress" {
+		if !admin && !draftMoveOpen(m) && !m.reviewingResult() {
 			return errors.New("this match already has a result or is awaiting review")
-		}
-		if admin && m.Status == "settled" {
-			return errors.New("reopen the settled match before editing its result")
 		}
 		if !m.acceptedScore(report) {
 			return errors.New("the score must show a completed series for this match format")
 		}
-		enabled, err := budgetDraftEnabled(tx, m)
-		if err != nil {
-			return err
+		if admin {
+			detail = jsonText(struct {
+				Before, After resultReport
+				Reports       json.RawMessage
+			}{m.result(), report, json.RawMessage(m.Proposal)})
+			err = saveAdminResult(tx, m, report)
+			break
+		}
+		enabled, draftErr := budgetDraftEnabled(tx, m)
+		if draftErr != nil {
+			return draftErr
 		}
 		if enabled {
 			room, err := loadDraftRoom(tx, m.ID, "")
@@ -101,11 +131,19 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 		} else if err := checkResultCatalog(tx, report); err != nil {
 			return err
 		}
-		if admin {
-			err = settle(tx, m, report)
-		} else {
-			_, err = tx.Exec("UPDATE matches SET status='waiting_confirmation',reported_by=?,proposal=? WHERE id=?", who.Player, jsonText(report), m.ID)
+		detail = jsonText(report)
+		err = savePlayerReport(tx, m, who.Player, report)
+	case "details":
+		if !admin || !m.archivedResult() {
+			return errors.New("this match cannot be updated")
 		}
+		if err := checkResultChanges(tx, m.result(), report); err != nil {
+			return err
+		}
+		detail = jsonText(struct{ Before, After [3]string }{
+			[3]string{m.Civ1, m.Civ2, m.Map}, [3]string{report.Civ1, report.Civ2, report.Map},
+		})
+		_, err = tx.Exec("UPDATE matches SET civ1=?,civ2=?,map_name=? WHERE id=?", report.Civ1, report.Civ2, report.Map, m.ID)
 	case "confirm", "dispute":
 		if m.Status != "waiting_confirmation" && !(admin && m.Status == "disputed") {
 			return errors.New("there is no pending result to review")
@@ -113,15 +151,21 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 		if !admin && m.Reporter == who.Player {
 			return errors.New("the other player must review the result")
 		}
+		if report.Revision != "" && report.Revision != resultRevision(m.Proposal) {
+			return errors.New("The reported result changed. Review it again before confirming.")
+		}
 		if action == "dispute" {
 			_, err = tx.Exec("UPDATE matches SET status='disputed' WHERE id=?", m.ID)
 		} else {
-			if err := json.Unmarshal([]byte(m.Proposal), &report); err != nil {
+			var pending resultProposal
+			if err := json.Unmarshal([]byte(m.Proposal), &pending); err != nil {
 				return err
 			}
+			report = pending.resultReport
 			if !m.acceptedScore(report) {
 				return errors.New("the proposal has no complete series score")
 			}
+			detail = m.Proposal
 			err = settle(tx, m, report)
 		}
 	case "reset", "unplayed":
@@ -145,10 +189,89 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 	if err != nil {
 		return err
 	}
-	if err = audit(tx, who.Name, action, m.ID, ""); err != nil {
+	if err = audit(tx, who.Name, action, m.ID, detail); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func savePlayerReport(tx *sql.Tx, m matchState, player int64, report resultReport) error {
+	proposed := resultProposal{resultReport: report}
+	first := player
+	status := "waiting_confirmation"
+	if m.reviewingResult() {
+		if err := json.Unmarshal([]byte(m.Proposal), &proposed); err != nil {
+			return err
+		}
+		first = m.Reporter
+		if player == first {
+			proposed.resultReport = report
+		} else {
+			proposed.Counter = &report
+		}
+		if proposed.Counter != nil {
+			if agreed, ok := agreedResult(proposed.resultReport, *proposed.Counter); ok {
+				return settle(tx, m, agreed)
+			}
+			status = "disputed"
+		} else if m.Status == "disputed" {
+			status = "disputed" // Preserve an older dispute without a counter-report.
+		}
+	}
+	_, err := tx.Exec("UPDATE matches SET status=?,reported_by=?,proposal=? WHERE id=?", status, first, jsonText(proposed), m.ID)
+	return err
+}
+
+func agreedResult(first, second resultReport) (resultReport, bool) {
+	if first.Score1 != second.Score1 || first.Score2 != second.Score2 {
+		return first, false
+	}
+	for _, field := range []struct {
+		first  *string
+		second string
+	}{{&first.Civ1, second.Civ1}, {&first.Civ2, second.Civ2}, {&first.Map, second.Map}} {
+		if *field.first == "" {
+			*field.first = field.second
+		} else if field.second != "" && *field.first != field.second {
+			return first, false
+		}
+	}
+	return first, true
+}
+
+func saveAdminResult(tx *sql.Tx, m matchState, report resultReport) error {
+	before := m.result()
+	if err := checkResultChanges(tx, before, report); err != nil {
+		return err
+	}
+	if m.Status == "settled" {
+		if m.acceptedScore(before) && (before.Score2 > before.Score1) == (report.Score2 > report.Score1) {
+			_, err := tx.Exec("UPDATE matches SET score1=?,score2=?,civ1=?,civ2=?,map_name=? WHERE id=?",
+				report.Score1, report.Score2, report.Civ1, report.Civ2, report.Map, m.ID)
+			return err
+		}
+		if err := reverseSettlement(tx, m); err != nil {
+			return err
+		}
+	}
+	return settle(tx, m, report)
+}
+
+func resultRevision(proposal string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(proposal)))
+}
+
+func checkResultChanges(tx *sql.Tx, before, after resultReport) error {
+	if after.Civ1 == before.Civ1 {
+		after.Civ1 = ""
+	}
+	if after.Civ2 == before.Civ2 {
+		after.Civ2 = ""
+	}
+	if after.Map == before.Map {
+		after.Map = ""
+	}
+	return checkResultCatalog(tx, after)
 }
 
 func checkResultCatalog(tx *sql.Tx, r resultReport) error {
