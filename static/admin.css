@@ -299,3 +299,18 @@
 .tournament-map-grid label { min-width: 0; }
 .map-catalog-table input, .map-catalog-table select { min-inline-size: 8rem; }
 #create-tournament, #manage-event, #registration, #saved-lineups, #map-catalog { scroll-margin-block-start: 100px; }
+.admin-settings-grid > .panel, .admin-reg-controls > .panel { margin-block-end:0; }
+.admin .match-close-options { width:100%; border-block-start:1px solid var(--edge); padding-block-start:.6rem; }
+.admin .match-close-options summary { cursor:pointer; padding-block:.35rem; }
+@media (max-width:600px) {
+  .admin .match-filters { gap:.7rem; }
+  .admin .match-filters > label { flex:1 1 12rem; min-inline-size:0; }
+  .admin .match-filters :is(input,select) { width:100%; }
+  .admin .header-inner { flex-wrap:wrap; }
+  .admin .account-nav { flex-wrap:wrap; max-width:100%; }
+}
+
+@media (max-width:980px) {
+  .has-rail.admin .app-shell { display:block; }
+  .admin .admin-rail { display:none; }
+}

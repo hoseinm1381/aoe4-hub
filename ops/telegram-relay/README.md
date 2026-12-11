@@ -1,6 +1,6 @@
 # AoE4 Telegram relay
 
-The relay sends outbound Bot API requests through Google Apps Script. The Go app signs each request with HMAC-SHA256 and a short-lived nonce. The relay permits only connectivity checks, bot identity checks, two-option polls and plain-text messages to one configured chat. The legacy script and existing Telegram webhook can keep running during setup.
+The relay sends outbound Bot API requests through Google Apps Script. The Go app signs each request with HMAC-SHA256 and a short-lived nonce. The relay permits only connectivity checks, bot identity checks, two-option polls and plain-text messages to one configured chat, plus private draft-reset notifications and chat verification codes. The legacy script and existing Telegram webhook can keep running during setup.
 
 ## Set up a standalone relay
 
@@ -14,3 +14,6 @@ Use `aoe4hub telegram-check` to check connectivity without sending anything to t
 ## Local checks
 
 Run `node --test ops/telegram-relay/relay.test.cjs` from the project root. These tests simulate Apps Script and Telegram and check signatures, request expiry, duplicate requests, and chat confinement.
+
+Private draft notifications require the current Code.gs version on the existing deployment. The signed privateChatReady operation confirms support without sending a message. The private destination comes from the authenticated match opponent’s linked chat. The script constructs the official match URL itself.
+For a blocked private chat or an opponent with only a registered Telegram handle, draftResetDM mentions that opponent in the configured group. Set AOE4_TELEGRAM_GROUP_ID to the numeric group ID or public group username. AOE4_TELEGRAM_CHAT_ID is reused when it identifies a group. The relay checks the chat type before posting.

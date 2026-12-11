@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=draft-clarity1">
-{{if eq .View "player"}}<link rel="stylesheet" href="/static/player-dashboard.css?v=2"><script src="/static/player-dashboard.js?v=1" defer></script>{{end}}
-{{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=tournament-control1">{{end}}
-<script src="/static/site.js?v=draft-clarity1" defer></script>
-{{if .Admin}}<script src="/static/admin.js?v=tournament-control1" defer></script>{{end}}
+<link rel="stylesheet" href="/static/site.css?v=hub-layout2">
+{{if eq .View "player"}}<link rel="stylesheet" href="/static/player-dashboard.css?v=3">{{end}}
+{{if and (not .Admin) .Account.Player (not .Account.MustChange)}}<script src="/static/player-dashboard.js?v=2" defer></script>{{end}}
+{{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=control2">{{end}}
+<script src="/static/site.js?v=hub-layout2" defer></script>
+{{if .Admin}}<script src="/static/admin.js?v=control2" defer></script>{{end}}
 {{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
 {{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=3" defer></script>{{end}}
 {{if eq .View "home"}}<script src="/static/home-news.js?v=1" defer></script>{{end}}
@@ -45,6 +46,7 @@
   <aside class="admin-rail"><nav aria-label="{{tr .Lang "Administration"}}" class="nav">{{template "navigation-links" .}}</nav><a class="rail-public" target="_blank" rel="noopener noreferrer" href="{{.PublicURL}}">{{template "icon" "gamepad-2"}} {{tr $.Lang "Public hub"}}</a></aside>
 {{end}}
 <main id="content" class="content">
+  {{if and (ne .View "player") (not .Admin) .Account.Player (not .Account.MustChange)}}<div data-player-reset-notices aria-live="polite"></div>{{end}}
   {{if .Message}}<p class="notice" role="status">{{tr .Lang .Message}}</p>{{end}}
   {{if and .Problem (ne .View "match-draft")}}<p class="notice problem" role="alert">{{tr .Lang .Problem}}</p>{{end}}
   {{if eq .View "home"}}{{template "home" .}}

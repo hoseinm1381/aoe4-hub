@@ -13,9 +13,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 type app struct {
+	presence              sync.Map
 	db                    *sql.DB
 	templates             *template.Template
 	publicHost, adminHost string
@@ -209,6 +212,9 @@ func navigation(path, prefix string, admin bool) []navLink {
 }
 
 func (a *app) render(w http.ResponseWriter, p page, status int) {
+	if !p.Admin && p.Account.Player > 0 && !p.Account.MustChange {
+		a.presence.Store(p.Account.Player, time.Now())
+	}
 	for i := range p.Events {
 		p.Events[i].Lang = p.Lang
 	}
@@ -272,6 +278,7 @@ func (a *app) routes() http.Handler {
 	public.HandleFunc("POST /player/match/{id}/draft", a.matchDraft)
 	public.HandleFunc("GET /match/{id}/draft", a.observeMatchDraft)
 	public.HandleFunc("POST /player/match/{id}", a.playerMatch)
+	public.HandleFunc("POST /player/telegram", a.telegramContact)
 	public.HandleFunc("POST /player/profile", a.saveDorhamProfile)
 	public.HandleFunc("POST /telegram", a.telegram)
 	admin.HandleFunc("GET /{$}", a.requireAdmin(a.adminHome))

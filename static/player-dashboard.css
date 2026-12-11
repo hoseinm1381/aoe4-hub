@@ -177,25 +177,6 @@
   .player-next-matches a { justify-self: end; text-align: center; }
   .player-fixture-status { justify-self: end; text-align: center; }
 }
-.player-reset-notices {
-  margin-block: 0 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--gold);
-  border-inline-start-width: 4px;
-  border-radius: var(--radius-sm);
-  background: var(--gold-soft);
-}
-.player-reset-notices h2 { margin: 0; font-size: 1.15rem; }
-.player-reset-notices ul { margin-block: 8px 0; }
-.player-reset-notices li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px 16px;
-  padding-block: 8px;
-}
-.player-reset-notices small, .player-dorham-card small { display: block; color: var(--muted); }
 .player-dorham-card {
   display: flex;
   gap: 9px;

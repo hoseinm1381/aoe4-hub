@@ -666,5 +666,22 @@
   "Confirm closure": "تأیید بستن مچ",
   "Close this match without a result and remove it from pending matches?": "مچ بدون نتیجه بسته و از فهرست در انتظار بازی خارج شود؟",
   "Match returned to pending. Draft kept.": "مچ به فهرست در انتظار بازی برگشت. درفت حفظ شد.",
-  "Match closed without a result.": "مچ بدون نتیجه بسته شد."
+  "Match closed without a result.": "مچ بدون نتیجه بسته شد.",
+  "Telegram draft alerts": "اعلان تلگرام درفت",
+  "Private chat connected. Reset requests arrive here while you are away.": "چت خصوصی متصل است. وقتی در سایت نیستی، درخواست ریست را در تلگرام دریافت می‌کنی.",
+  "Start the tournament bot, then verify the private chat that matches your registered Telegram username.": "ربات تورنومنت را در تلگرام استارت کن. بعد شناسهٔ عددی حسابی را وارد کن که نام کاربری‌اش را هنگام ثبت‌نام دادی.",
+  "Numeric Telegram user ID": "شناسهٔ عددی حساب تلگرام",
+  "Connection code": "کد اتصال",
+  "Send connection code": "ارسال کد اتصال",
+  "Connect Telegram": "اتصال تلگرام",
+  "Invalid or expired code.": "کد نادرست است یا اعتبارش تمام شده.",
+  "This Telegram chat is already linked.": "این تلگرام قبلاً به حساب دیگری متصل شده.",
+  "Telegram connected.": "تلگرام متصل شد.",
+  "Enter your numeric private chat ID.": "شناسهٔ عددی حساب تلگرام را وارد کن.",
+  "Add your Telegram username with the tournament admin first.": "ابتدا نام کاربری تلگرامت را به ادمین تورنومنت بده.",
+  "Telegram connection is unavailable.": "اتصال تلگرام فعلاً در دسترس نیست.",
+  "Check the chat ID, start the bot and try again.": "شناسه را بررسی کن، ربات را استارت کن و دوباره تلاش کن.",
+  "Enter the code sent by the tournament bot.": "کدی را که ربات فرستاد وارد کن.",
+  "Find a match on this page": "جست‌وجو در مچ‌های این صفحه",
+  "Opponent or tournament": "نام حریف یا تورنومنت"
 }

@@ -32,6 +32,10 @@
 <div data-player-reset-notices aria-live="polite">{{template "player-draft-resets" .}}</div>
 {{if or (eq .Dashboard.Section "matches") .ShowArchive}}
   {{if and (not .ShowArchive) .ActiveMatches}}<p class="player-match-tally"><bdi>{{.Dashboard.Unfinished}}</bdi> {{tr .Lang "Open matches"}} · <bdi>{{.Dashboard.Finished}}</bdi> {{tr .Lang "Finished matches"}}</p>{{end}}
+  {{if .Matches}}<div class="fixture-search" data-fixture-search hidden>
+    <label>{{tr .Lang "Find a match on this page"}}<input type="search" data-fixture-query placeholder="{{tr .Lang "Opponent or tournament"}}" autocomplete="off"></label>
+    <output aria-live="polite" data-fixture-count data-label="{{tr .Lang "Matches"}}"></output>
+  </div>{{end}}
   {{template "player-matches" .}}
 {{else if eq .Dashboard.Section "stats"}}
   {{template "player-statistics" .}}
@@ -128,6 +132,13 @@
 {{end}}
 
 {{define "player-dorham-settings"}}
+<section class="panel form-panel">
+  <h2>{{tr .Lang "Telegram draft alerts"}}</h2>
+  {{if .Dashboard.TelegramLinked}}<p>{{tr .Lang "Private chat connected. Reset requests arrive here while you are away."}}</p>{{else}}
+  <p>{{tr .Lang "Start the tournament bot, then verify the private chat that matches your registered Telegram username."}}</p>
+  <form method="post" class="fields" action="/player/telegram"><label>{{tr .Lang "Numeric Telegram user ID"}}<input required name="chat" inputmode="numeric" pattern="[1-9][0-9]{0,15}" dir="ltr"></label><button name="action" value="send">{{tr .Lang "Send connection code"}}</button></form>
+  <form method="post" class="fields" action="/player/telegram"><label>{{tr .Lang "Connection code"}}<input required name="code" maxlength="8" autocomplete="one-time-code" dir="ltr"></label><button class="secondary" name="action" value="confirm">{{tr .Lang "Connect Telegram"}}</button></form>{{end}}
+</section>
 <section class="panel form-panel">
   <h2>{{tr .Lang "Dorham account"}}</h2>
   {{if .Dorham.ID}}<p class="player-dorham-saved">{{tr .Lang "Dorham ID saved"}}{{if .Dorham.Share}} · {{tr .Lang "Username visible to match opponents"}}{{end}}</p>{{end}}

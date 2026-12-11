@@ -1843,3 +1843,42 @@ body.public.draft-page { background: var(--bg); }
   .public .account-nav .player-nav { gap: 4px; padding-inline: 6px; }
   .public .player-nav .icon { width: 14px; height: 14px; }
 }
+.player-reset-notices {
+  margin-block: 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--gold);
+  border-inline-start-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--gold-soft);
+}
+.player-reset-notices h2 { margin: 0; font-size: 1.15rem; }
+.player-reset-notices ul { margin-block: 8px 0; }
+.player-reset-notices li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  padding-block: 8px;
+}
+.player-reset-notices small, .player-dorham-card small { display: block; color: var(--muted); }
+
+/* Keep shared panel edges and the first and last text baselines aligned. */
+.content :is(.panel,.tile) > :first-child { margin-block-start: 0; }
+.content :is(.panel,.tile) > :last-child { margin-block-end: 0; }
+.panel > .fields + .fields { margin-block-start: 1rem; border-block-start: 1px solid var(--edge); padding-block-start: 1rem; }
+:is(.section-head,.section-head > div,.player-panel-head) > :is(h2,h3) { margin-block: 0; }
+.section-head { gap: .5rem 1rem; }
+.fixture-search { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:end; margin-block:1rem; }
+.fixture-search label { flex:1 1 13rem; }
+.fixture-search output { padding-block:.5rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+[lang="fa"] :is(.player-reset-notices,.fixture-search,.hub-news,.match-result-editor) { direction:rtl; }
+@media (max-width:600px) {
+  .content { padding-inline:clamp(12px,4vw,20px); }
+  .content .section { margin-block-start:1.35rem; }
+  .panel { padding:clamp(12px,3.8vw,20px); }
+  .match-panel .actions { gap:8px; }
+  .actions > :is(a,button), .fields input, .fields select { max-inline-size:100%; }
+  .section-head > a { min-block-size:36px; display:inline-flex; align-items:center; }
+  .table-wrap { overscroll-behavior-inline:contain; }
+}

@@ -230,6 +230,9 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS draft_notifications(room_id TEXT PRIMARY KEY REFERENCES draft_rooms(id) ON DELETE CASCADE, recipient INTEGER NOT NULL,requester INTEGER NOT NULL,chat TEXT NOT NULL,next_attempt INTEGER NOT NULL,created INTEGER NOT NULL)`); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -244,6 +247,7 @@ func serve(db *sql.DB, listen, publicHost, adminHost string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go app.runDraftNotifications(ctx)
 	go func() {
 		<-ctx.Done()
 		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)

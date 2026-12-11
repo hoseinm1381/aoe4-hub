@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 type playerDashboard struct {
@@ -15,6 +16,7 @@ type playerDashboard struct {
 	SavedLineups               []personalLineup
 	LineupPrevious, LineupNext int
 	DraftResets                []draftResetNotice
+	TelegramLinked             bool
 }
 
 type draftResetNotice struct {
@@ -36,6 +38,7 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/password", http.StatusSeeOther)
 		return
 	}
+	a.presence.Store(p.Account.Player, time.Now())
 	p.ResultFocus = r.URL.Query().Get("result")
 	section := r.URL.Query().Get("view")
 	switch section {
@@ -119,6 +122,9 @@ func (a *app) loadPlayerDashboard(r *http.Request, p *page) error {
 	case "stats":
 		return a.readPlayerMatches(r, &p.PlayerRecord)
 	case "profile":
+		if err := a.db.QueryRow("SELECT CAST(telegram_chat_id AS INTEGER)>0 FROM players WHERE id=?", player).Scan(&p.Dashboard.TelegramLinked); err != nil {
+			return err
+		}
 		return a.loadDorhamProfile(r, p)
 	default:
 		return a.loadDashboardOverview(r, p)

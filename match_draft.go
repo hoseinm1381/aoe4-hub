@@ -581,6 +581,11 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 		if err := updateDraftReset(tx, room, player, action); err != nil {
 			return err
 		}
+		if action == "request_reset" {
+			if err := a.queueDraftDM(tx, m, room, player); err != nil {
+				return err
+			}
+		}
 		return tx.Commit()
 	case "ban":
 		if err := room.banMap(tx, side, player, choice, revision); err != nil {
@@ -625,6 +630,9 @@ func updateDraftReset(tx *sql.Tx, room draftRoom, player int64, action string) e
 }
 
 func clearDraftReset(tx *sql.Tx, id string) error {
+	if _, err := tx.Exec("DELETE FROM draft_notifications WHERE room_id IN (SELECT id FROM draft_rooms WHERE match_id=?)", id); err != nil {
+		return err
+	}
 	_, err := tx.Exec("DELETE FROM settings WHERE key='draft_reset:'||?", id)
 	return err
 }

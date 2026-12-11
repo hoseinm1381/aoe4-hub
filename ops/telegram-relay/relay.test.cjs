@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const secret = 'relay-test-configuration-placeholder-a1234567';
 
-function fixture() {
+function fixture(respond) {
   const store = new Map([
     ['AOE4_RELAY_SECRET', secret],
     ['AOE4_TELEGRAM_BOT_TOKEN', '999999:token-for-mocked-integration'],
@@ -30,6 +30,7 @@ function fixture() {
     },
     UrlFetchApp: {fetch(url, options) {
       calls.push({url, options});
+      if (respond) { const result=respond(url, JSON.parse(options.payload)); return {getResponseCode:()=>result.error_code || 200,getContentText:()=>JSON.stringify(result)}; }
       return {getResponseCode: () => 200, getContentText: () => '{"ok":true,"result":{"poll":{"id":"123456"}}}'};
     }},
   });
@@ -67,4 +68,29 @@ test('rejects expired, altered and unsupported requests before a Telegram connec
   assert.equal(invoke(sign('setWebhook',{})).code,'invalid_request');
   assert.equal(invoke(sign('sendPoll',{question:'Winner?',options:[{text:'Only choice'}]})).code,'invalid_poll');
   assert.equal(calls.length,0);
+});
+
+test('reset DMs target only a positive private chat and link to the fixed match route', () => {
+  const {invoke,calls}=fixture();
+  assert.equal(invoke(sign('draftResetDM',{chat:'-100111',match:'m'})).ok,false);
+  assert.equal(invoke(sign('draftResetDM',{chat:'12345',match:'../login'})).ok,false);
+  assert.equal(invoke(sign('privateChatReady',{})).ok,true);
+  assert.equal(calls.length,1);
+  assert.equal(invoke(sign('draftResetDM',{chat:'12345',match:'fixture_2'})).ok,true);
+  const payload=JSON.parse(calls.at(-1).options.payload);
+  assert.equal(payload.chat_id,'12345');
+  assert.match(payload.text,/https:\/\/aoe4\.dorhamapp\.ir\/player\/match\/fixture_2\/draft#draft-reset$/);
+});
+
+test('mentions the opponent in the configured group after a blocked DM', () => {
+  const {invoke,calls}=fixture((url,body) => {
+    if(url.endsWith('/getChat'))return {ok:true,result:{id:-100000000001,type:'supergroup'}};
+    if(body.chat_id==='12345')return {ok:false,error_code:403};
+    return {ok:true,result:{message_id:1}};
+  });
+  assert.equal(invoke(sign('draftResetDM',{chat:'12345',handle:'PlayerOne',match:'fixture_2'})).ok,true);
+  const post=JSON.parse(calls.at(-1).options.payload);
+  assert.equal(post.chat_id,'-100000000001');
+  assert.match(post.text,/@PlayerOne/);
+  assert.equal(calls.length,3);
 });

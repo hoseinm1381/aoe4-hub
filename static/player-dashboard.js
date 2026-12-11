@@ -2,6 +2,29 @@
   const notices = document.querySelector("[data-player-reset-notices]");
   if (!notices) return;
 
+  const search = document.querySelector("[data-fixture-search]");
+  if (search) {
+    const input = search.querySelector("input");
+    const count = search.querySelector("output");
+    const cards = [...document.querySelectorAll(".match-panel")];
+    const divider = document.querySelector(".match-list-divider");
+    const normalize = value => value.normalize("NFKC").toLocaleLowerCase().replace(/ي/g,"ی").replace(/ك/g,"ک").trim();
+    const names = cards.map(card => normalize(card.querySelector("header").textContent));
+    function filterMatches() {
+      const term = normalize(input.value);
+      let visible = 0;
+      cards.forEach((card, index) => {
+        card.hidden = !names[index].includes(term);
+        if (!card.hidden) visible++;
+      });
+      if (divider) divider.hidden = !cards.some(card => !card.hidden && (divider.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING));
+      count.textContent = count.dataset.label + " · " + visible + " / " + cards.length;
+    }
+    input.addEventListener("input",filterMatches);
+    search.hidden = false;
+    filterMatches();
+  }
+
   let pending = false;
   async function refreshNotices() {
     if (pending || document.hidden) return;
@@ -24,6 +47,7 @@
     }
   }
 
-  window.setInterval(refreshNotices, 6000);
+  refreshNotices();
+  window.setInterval(refreshNotices, document.body.classList.contains("player-dashboard-page") ? 6000 : 15000);
   document.addEventListener("visibilitychange", refreshNotices);
 })();
