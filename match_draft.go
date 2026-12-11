@@ -53,6 +53,7 @@ type draftCard struct {
 type matchDraftView struct {
 	URL, Invite, ParticipantURL, Revision, RoomID, Map, Stage, First, Second, CurrentName string
 	EventName, EventURL, ResultURL                                                        string
+	OpponentTelegram, OpponentDorham                                                      string
 	Observer, Live                                                                        bool
 	Practice, CanJoin, CanBan, CanPick, CanUndo, Waiting                                  bool
 	Reveal, Started, Official, Solo, CanCreate                                            bool
@@ -460,7 +461,7 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 	}
 	p.MatchDraft = makeMatchDraftView(room, side, canMove, m, cards)
 	p.MatchDraft.URL, p.MatchDraft.Invite = path, path
-	p.MatchDraft.Observer = observe
+	p.MatchDraft.Observer = observe || p.MatchDraft.Practice && side == 0 && !p.MatchDraft.CanJoin
 	p.MatchDraft.Live = m.EventStatus == "active" || (m.ID == "" && !room.complete())
 	if m.ID != "" {
 		if m.finished() && m.Winner != "" {
@@ -470,6 +471,14 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 		}
 		p.MatchDraft.Invite = "/match/" + url.PathEscape(m.ID) + "/draft"
 		p.MatchDraft.EventName, p.MatchDraft.EventURL = m.EventName, "/tournament/"+url.PathEscape(m.Event)
+		if !observe && draftMoveOpen(m) {
+			telegram, dorham, err := a.opponentContacts(r, m, p.Account.Player)
+			if err != nil {
+				a.fail(w, r, false, err)
+				return
+			}
+			p.MatchDraft.OpponentTelegram, p.MatchDraft.OpponentDorham = telegram, dorham
+		}
 		if observe && m.participant(p.Account.Player) {
 			p.MatchDraft.ParticipantURL = "/player/match/" + url.PathEscape(m.ID) + "/draft"
 		}

@@ -6,14 +6,42 @@
   let etag = "";
   let pollRequest;
   let submitting = false;
+  let dismissedTurn = "";
 
-  function prepareInvite() {
-    const field = panel.querySelector("[data-draft-invite]");
-    if (field) {
-      field.value = new URL(field.value, location.origin).href;
+  function preparePanel() {
+    for (const field of panel.querySelectorAll("[data-copy-field] input")) {
+      if (field.hasAttribute("data-draft-invite")) field.value = new URL(field.value, location.origin).href;
       field.addEventListener("focus", () => field.select());
     }
+    for (const button of panel.querySelectorAll("[data-copy-button], [data-draft-dismiss]")) {
+      button.hidden = false;
+    }
+    const turn = panel.querySelector("[data-turn-key]");
+    if (turn && turn.dataset.turnKey === dismissedTurn) turn.hidden = true;
   }
+
+  document.addEventListener("click", async event => {
+    const control = event.target.closest("[data-copy-button], [data-draft-dismiss]");
+    if (!control || !panel.contains(control)) return;
+    if (control.hasAttribute("data-draft-dismiss")) {
+      const turn = control.closest("[data-turn-key]");
+      dismissedTurn = turn.dataset.turnKey;
+      const actions = document.querySelector(turn.querySelector("a")?.hash || ".draft-arena-head");
+      turn.hidden = true;
+      actions?.focus({ preventScroll: true });
+      return;
+    }
+    const wrapper = control.closest("[data-copy-field]");
+    const field = wrapper.querySelector("input");
+    const status = wrapper.querySelector("[data-copy-status]");
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = control.dataset.copied;
+    } catch {
+      field.focus();
+      status.textContent = control.dataset.copyFailed;
+    }
+  });
 
   function liveURL() {
     const endpoint = new URL(panel.dataset.draftUrl, location.origin);
@@ -36,20 +64,23 @@
     if (!updated) throw new Error("Missing draft update");
 
     const active = panel.contains(document.activeElement) ? document.activeElement : null;
-    const linkOpen = panel.querySelector(".draft-share")?.open;
+    const openShare = panel.querySelector("[data-share-panel][open]")?.dataset.sharePanel;
     const replacement = document.importNode(updated, true);
     panel.replaceWith(replacement);
     panel = replacement;
-    if (linkOpen && panel.querySelector(".draft-share")) panel.querySelector(".draft-share").open = true;
-    prepareInvite();
+    if (openShare && panel.querySelector("[data-share-panel]")) panel.querySelector("[data-share-panel]").open = true;
+    preparePanel();
 
     if (active?.matches("button")) {
       const match = [...panel.querySelectorAll("button:not(:disabled)")].find(
         button => button.name === active.name && button.value === active.value && active.name
       );
-      match?.focus({ preventScroll: true });
+      if (match) match.focus({ preventScroll: true });
+      else if (active.name === "choice" || active.value === "join") {
+        panel.querySelector("[data-turn-key]:not([hidden]) a, [data-copy-button]:not([hidden]), .draft-arena-head a")?.focus({ preventScroll: true });
+      }
     } else if (active?.matches("[data-draft-invite]")) {
-      panel.querySelector("[data-draft-invite]")?.focus({ preventScroll: true });
+      [...panel.querySelectorAll("[data-draft-invite]")].find(field => field.ariaLabel === active.ariaLabel)?.focus({ preventScroll: true });
     }
     etag = updateTag ? response.headers.get("ETag") || "" : "";
     networkStatus.hidden = true;
@@ -103,7 +134,7 @@
     }
   });
 
-  prepareInvite();
+  preparePanel();
   window.setInterval(refresh, 1500);
   document.addEventListener("visibilitychange", refresh);
 })();

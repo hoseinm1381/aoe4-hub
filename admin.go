@@ -57,6 +57,8 @@ func (a *app) adminMatches(w http.ResponseWriter, r *http.Request, who account) 
 		query += " AND t.status='active'"
 	case "played":
 		query += " AND t.status='active' AND " + finishedMatchSQL + " AND lower(m.winner)<>'unplayed'"
+	case "unplayed":
+		query += " AND t.status='active' AND " + finishedMatchSQL + " AND lower(m.winner)='unplayed'"
 	case "unreported":
 		query += " AND t.status='active' AND m.status IN ('pending','active','in_progress') AND m.player1_id IS NOT NULL AND m.player2_id IS NOT NULL"
 	case "archive":
@@ -64,7 +66,8 @@ func (a *app) adminMatches(w http.ResponseWriter, r *http.Request, who account) 
 	default:
 		p.MatchFilter = ""
 	}
-	query += " ORDER BY t.status='active' DESC,m.status IN ('waiting_confirmation','disputed') DESC," + finishedMatchSQL + ",m.rowid DESC"
+	query += " ORDER BY t.status='active' DESC,m.status IN ('waiting_confirmation','disputed') DESC," + finishedMatchSQL +
+		",lower(m.winner)='unplayed',m.rowid DESC"
 	if p.MatchEvent == "" {
 		query += " LIMIT 200"
 	}
@@ -119,6 +122,10 @@ func (a *app) adminMatch(w http.ResponseWriter, r *http.Request, who account) {
 		message = businessError(err)
 	} else if action == "reset_match" {
 		message = "Match reset. Draft and recorded result cleared."
+	} else if action == "reset" {
+		message = "Match returned to pending. Draft kept."
+	} else if action == "unplayed" {
+		message = "Match closed without a result."
 	}
 	q := url.Values{"result": {id}}
 	if eventID := r.Form.Get("event"); eventID != "" {

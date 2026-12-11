@@ -133,6 +133,10 @@ func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
 		"label": statusLabel, "picks": formatPicks,
 		"metricIcon": metricIcon, "tr": translate,
 		"civilizationFlag": civilizationFlag, "coinFace": coinFace,
+		"dorhamURL": func() string { return dorhamURL },
+		"draftCopy": func(lang, label, address, action string) struct{ Lang, Label, URL, Action string } {
+			return struct{ Lang, Label, URL, Action string }{lang, label, address, action}
+		},
 		"joinURL": func(base, suffix string) string { return strings.TrimRight(base, "/") + suffix },
 		"matchURL": func(admin bool, prefix, id string) string {
 			if !admin {

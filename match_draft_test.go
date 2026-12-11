@@ -150,7 +150,10 @@ func TestOfficialDraftResetRequiresTheOtherCaptain(t *testing.T) {
 		VALUES('first','budget','League A','BO1','One','Two',1,2);`); err != nil {
 		t.Fatal(err)
 	}
-	a := &app{db: db}
+	a, err := newApp(db, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	move := func(actor int64, action, choice, revision string) error {
 		return a.updateDraftRoom("first", "", actor, nil, action, choice, revision, "")
 	}
@@ -164,6 +167,19 @@ func TestOfficialDraftResetRequiresTheOtherCaptain(t *testing.T) {
 	one, err := loadDraftRoom(db, "first", "")
 	must(err)
 	must(move(1, "request_reset", "", one.revision()))
+	for _, player := range []int64{1, 2, 3} {
+		p := page{Account: account{Player: player}}
+		must(a.loadDraftResetNotices(httptest.NewRequest(http.MethodGet, "/player", nil), &p))
+		if player == 2 {
+			if len(p.Dashboard.DraftResets) != 1 || p.Dashboard.DraftResets[0] != (draftResetNotice{
+				URL: "/player/match/first/draft#draft-reset", Opponent: "One", Tournament: "Budget Tournament",
+			}) {
+				t.Fatalf("recipient should get the match link: %+v", p.Dashboard.DraftResets)
+			}
+		} else if len(p.Dashboard.DraftResets) != 0 {
+			t.Fatalf("player %d saw a notice for someone else", player)
+		}
+	}
 	assertInt(t, db, 1, "SELECT count(*) FROM draft_moves WHERE phase='ban'")
 	if move(1, "approve_reset", "", one.revision()) == nil || move(3, "approve_reset", "", one.revision()) == nil {
 		t.Fatal("a requester or outsider approved their own reset")

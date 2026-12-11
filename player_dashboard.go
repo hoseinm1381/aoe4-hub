@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 )
 
@@ -13,6 +14,11 @@ type playerDashboard struct {
 	Tournaments                []event
 	SavedLineups               []personalLineup
 	LineupPrevious, LineupNext int
+	DraftResets                []draftResetNotice
+}
+
+type draftResetNotice struct {
+	URL, Opponent, Tournament string
 }
 
 type personalLineup struct {
@@ -45,11 +51,48 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 	if p.Lang == "fa" {
 		p.Direction = "rtl"
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	if err := a.loadDraftResetNotices(r, &p); err != nil {
+		a.fail(w, r, false, err)
+		return
+	}
+	if r.URL.Query().Get("fragment") == "draft-resets" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := a.templates.ExecuteTemplate(w, "player-draft-resets", p); err != nil {
+			a.fail(w, r, false, err)
+		}
+		return
+	}
 	if err := a.loadPlayerDashboard(r, &p); err != nil {
 		a.fail(w, r, false, err)
 		return
 	}
 	a.render(w, p, http.StatusOK)
+}
+
+func (a *app) loadDraftResetNotices(r *http.Request, p *page) error {
+	rows, err := a.db.QueryContext(r.Context(), `SELECT m.id, opponent.name, t.name
+		FROM matches m
+		JOIN tournaments t ON t.id=m.tournament_id AND t.status='active'
+		JOIN draft_rooms room ON room.match_id=m.id
+		JOIN settings request ON request.key='draft_reset:'||m.id
+		JOIN players opponent ON opponent.id=CASE WHEN m.player1_id=?1 THEN m.player2_id ELSE m.player1_id END
+		WHERE (m.player1_id=?1 OR m.player2_id=?1) AND request.value=CAST(opponent.id AS TEXT)
+		AND m.status IN ('pending','active','in_progress') ORDER BY t.name,m.round_no,m.id`, p.Account.Player)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var notice draftResetNotice
+		if err := rows.Scan(&id, &notice.Opponent, &notice.Tournament); err != nil {
+			return err
+		}
+		notice.URL = "/player/match/" + url.PathEscape(id) + "/draft#draft-reset"
+		p.Dashboard.DraftResets = append(p.Dashboard.DraftResets, notice)
+	}
+	return rows.Err()
 }
 
 func (a *app) loadPlayerDashboard(r *http.Request, p *page) error {

@@ -29,6 +29,7 @@
   <a href="/player?view=stats"{{if eq .Dashboard.Section "stats"}} aria-current="page"{{end}}>{{template "icon" "chart-no-axes-column"}} <span>{{tr .Lang "My stats"}}</span></a>
   <a href="/player?view=lineups"{{if eq .Dashboard.Section "lineups"}} aria-current="page"{{end}}>{{template "icon" "shield"}} <span>{{tr .Lang "My lineups"}}</span></a>
 </nav>
+<div data-player-reset-notices aria-live="polite">{{template "player-draft-resets" .}}</div>
 {{if or (eq .Dashboard.Section "matches") .ShowArchive}}
   {{if and (not .ShowArchive) .ActiveMatches}}<p class="player-match-tally"><bdi>{{.Dashboard.Unfinished}}</bdi> {{tr .Lang "Open matches"}} · <bdi>{{.Dashboard.Finished}}</bdi> {{tr .Lang "Finished matches"}}</p>{{end}}
   {{template "player-matches" .}}
@@ -46,6 +47,18 @@
 {{else}}
   {{if .Dorham.Prompt}}{{template "player-dorham-prompt" .}}{{end}}
   {{template "player-overview" .}}
+{{end}}
+{{end}}
+
+{{define "player-draft-resets"}}
+{{with .Dashboard.DraftResets}}
+<section class="player-reset-notices" aria-labelledby="player-reset-heading">
+  <h2 id="player-reset-heading">{{template "icon" "swords"}} {{tr $.Lang "Draft reset requests"}}</h2>
+  <ul class="plain-list">{{range .}}
+    <li><div><strong><bdi>{{.Opponent}}</bdi></strong> · {{tr $.Lang "Draft reset requested"}}<small><bdi>{{.Tournament}}</bdi></small></div>
+      <a class="button compact" href="{{.URL}}">{{tr $.Lang "Review reset request"}}</a></li>
+  {{end}}</ul>
+</section>
 {{end}}
 {{end}}
 
@@ -87,6 +100,9 @@
         <a href="/register">{{if eq .SignupStatus "approved"}}{{tr .Lang "Registration approved"}}{{else if eq .SignupStatus "pending"}}{{tr .Lang "Registration under review"}}{{else if .SignupStatus}}{{tr .Lang "View registration"}}{{else}}{{tr .Lang "Register for the next event"}}{{end}}</a>
       </div>
     {{else if not .Dashboard.Tournaments}}<p class="muted">{{tr .Lang "No active tournaments on your roster."}}</p><a href="/tournaments">{{tr .Lang "View tournaments"}}</a>{{end}}
+    <a class="player-dorham-card" href="/player?view=profile">
+      {{template "icon" "users"}} <span><strong>{{tr .Lang "Dorham account"}}</strong><small>{{if .Dorham.ID}}{{tr .Lang "Dorham ID saved"}}{{else}}{{tr .Lang "Add your Dorham ID"}}{{end}}</small></span>
+    </a>
     <nav class="player-tools" aria-label="{{tr .Lang "Player tools and settings"}}">
       <a href="/draft">{{template "icon" "swords"}} {{tr .Lang "Practice draft"}}</a>
       <a href="/civ-shop">{{template "icon" "shield"}} {{tr .Lang "Civ Shop"}}</a>
@@ -113,16 +129,19 @@
 
 {{define "player-dorham-settings"}}
 <section class="panel form-panel">
-  <h2>{{tr .Lang "Your Dorham ID"}}</h2>
+  <h2>{{tr .Lang "Dorham account"}}</h2>
+  {{if .Dorham.ID}}<p class="player-dorham-saved">{{tr .Lang "Dorham ID saved"}}{{if .Dorham.Share}} · {{tr .Lang "Username visible to match opponents"}}{{end}}</p>{{end}}
   <p class="muted">{{tr .Lang "Enter your account ID or @username from Dorham. This is optional."}}</p>
+  <p>{{tr .Lang "You can share your Dorham username with tournament opponents so they can find you. An account ID stays private."}}</p>
   <form method="post" action="/player/profile" class="fields">
     <label>{{tr .Lang "Dorham ID or @username"}}<input name="dorham_id" value="{{.Dorham.ID}}" maxlength="40" autocapitalize="off" spellcheck="false" dir="ltr"></label>
+    <label class="player-dorham-share"><input type="checkbox" name="share_dorham" value="1"{{if .Dorham.Share}} checked{{end}}> {{tr .Lang "Show my Dorham username to my match opponents"}}</label>
     <div class="actions">
       <button class="compact" name="action" value="save">{{tr .Lang "Save Dorham ID"}}</button>
       {{if .Dorham.ID}}<button class="secondary compact" name="action" value="clear">{{tr .Lang "Remove Dorham ID"}}</button>{{end}}
     </div>
   </form>
-  <p><a href="/password">{{tr .Lang "Change password"}}</a></p>
+  <div class="actions"><a href="{{dorhamURL}}" target="_blank" rel="noopener noreferrer">{{tr .Lang "Open Dorham"}}</a><a href="/password">{{tr .Lang "Change password"}}</a></div>
 </section>
 {{end}}
 

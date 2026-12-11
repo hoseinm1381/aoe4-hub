@@ -1,7 +1,8 @@
 {{define "home-news"}}
 <section class="section hub-news" aria-labelledby="hub-news-title">
   <div class="section-head"><h2 id="hub-news-title">{{tr .Lang "Tournament news"}}</h2><a href="/tournaments">{{tr .Lang "Tournament history"}}</a></div>
-  <div class="hub-feed" tabindex="0" role="region" aria-label="{{tr .Lang "Tournament news"}}">
+  <div class="hub-news-frame" data-news-frame>
+  <div class="hub-feed" data-news-feed tabindex="0" role="region" aria-label="{{tr .Lang "Tournament news"}}">
     {{range .HomeNews}}<article class="panel feed-card{{if .Registration}} feed-live{{end}}">
       <span class="status">{{tr $.Lang .Status}}</span>
       <h3><bdi>{{tr $.Lang .Title}}</bdi></h3>
@@ -17,6 +18,13 @@
     <article class="panel feed-card feed-tool"><img src="{{coinFace false}}" width="54" height="54" alt="" loading="lazy">
       <div><h3>{{tr $.Lang "Civ Shop"}}</h3><p class="muted">{{tr $.Lang "Draft a lineup with Madok Coins."}}</p><a href="/civ-shop">{{tr $.Lang "Open Civ Shop"}}</a></div>
     </article>{{end}}{{end}}
+  </div>
+  <div class="news-controls" data-news-controls hidden>
+    <button class="secondary compact news-direction" type="button" data-news-step="-1" aria-label="{{tr .Lang "Previous story"}}"><span aria-hidden="true">‹</span></button>
+    <span class="news-position" data-news-position aria-hidden="true"></span>
+    <button class="secondary compact news-direction" type="button" data-news-step="1" aria-label="{{tr .Lang "Next story"}}"><span aria-hidden="true">›</span></button>
+    <button class="secondary compact" type="button" data-news-toggle data-pause="{{tr .Lang "Pause news rotation"}}" data-resume="{{tr .Lang "Resume news rotation"}}"></button>
+  </div>
   </div>
 </section>
 {{end}}

@@ -10,23 +10,48 @@ import (
 )
 
 type dorhamProfile struct {
-	ID, Return string
-	Prompt     bool
+	ID, Return    string
+	Prompt, Share bool
 }
 
 var dorhamIdentifier = regexp.MustCompile(`^(?:[a-z0-9_]{3,32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$`)
+var dorhamUsername = regexp.MustCompile(`^[a-z0-9_]{3,32}$`)
+
+const dorhamURL = "https://dorhamapp.ir/"
 
 func dorhamProfileKey(player int64) string {
 	return "player_dorham:" + strconv.FormatInt(player, 10)
 }
 
 func (a *app) loadDorhamProfile(r *http.Request, p *page) error {
-	err := a.db.QueryRowContext(r.Context(), "SELECT value FROM settings WHERE key=?", dorhamProfileKey(p.Account.Player)).Scan(&p.Dorham.ID)
+	err := a.db.QueryRowContext(r.Context(), `SELECT value,
+		EXISTS(SELECT 1 FROM settings share WHERE share.key='share_'||profile.key AND share.value='1')
+		FROM settings profile WHERE profile.key=?`, dorhamProfileKey(p.Account.Player)).Scan(&p.Dorham.ID, &p.Dorham.Share)
 	if errors.Is(err, sql.ErrNoRows) {
 		p.Dorham.Prompt = true
 		return nil
 	}
 	return err
+}
+
+func (a *app) opponentContacts(r *http.Request, match matchState, player int64) (telegram, dorham string, err error) {
+	opponent := match.Second
+	if match.Second == player {
+		opponent = match.First
+	}
+	var handle, saved string
+	key := dorhamProfileKey(opponent)
+	err = a.db.QueryRowContext(r.Context(), `SELECT telegram_handle,
+		COALESCE((SELECT profile.value FROM settings profile JOIN settings share ON share.key='share_'||profile.key
+			WHERE profile.key=? AND share.value='1'),'')
+		FROM players WHERE id=?`, key, opponent).Scan(&handle, &saved)
+	if h, ok := signupTelegram(handle); ok && h != "" {
+		telegram = "https://t.me/" + strings.TrimPrefix(h, "@")
+	}
+	if dorhamUsername.MatchString(saved) {
+		dorham = "@" + saved
+	}
+	return telegram, dorham, err
 }
 
 func (a *app) saveDorhamProfile(w http.ResponseWriter, r *http.Request) {
@@ -69,8 +94,23 @@ func (a *app) saveDorhamProfile(w http.ResponseWriter, r *http.Request) {
 		} else {
 			message = "Dorham ID removed."
 		}
-		_, err = a.db.ExecContext(r.Context(), `INSERT INTO settings(key,value) VALUES(?,?)
-			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+		tx, beginErr := a.db.BeginTx(r.Context(), nil)
+		if beginErr != nil {
+			a.fail(w, r, false, beginErr)
+			return
+		}
+		defer tx.Rollback()
+		if _, err = tx.ExecContext(r.Context(), `INSERT INTO settings(key,value) VALUES(?,?)
+			ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value); err == nil {
+			share := ""
+			if r.Form.Get("share_dorham") == "1" && dorhamUsername.MatchString(value) {
+				share = "1"
+			}
+			err = setEventSetting(tx, "share_"+key, share)
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
 	default:
 		http.Error(w, "Invalid profile action", http.StatusBadRequest)
 		return

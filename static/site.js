@@ -111,16 +111,17 @@
       document.documentElement.dataset.theme = savedTheme;
     }
   } catch {}
-  const themeBtn = document.querySelector('[data-theme-toggle]');
-  const themeIcon = document.querySelector('[data-theme-icon]');
+  const themeButtons = document.querySelectorAll('[data-theme-toggle]');
   function syncThemeUI() {
     const isStarlit = document.documentElement.dataset.theme === 'starlit';
-    if (themeIcon) themeIcon.textContent = isStarlit ? '☀️' : '🌙';
-    if (themeBtn) themeBtn.setAttribute('aria-pressed', String(isStarlit));
+    for (const button of themeButtons) {
+      button.querySelector('[data-theme-icon]').textContent = isStarlit ? '☀️' : '🌙';
+      button.setAttribute('aria-pressed', String(isStarlit));
+    }
   }
   syncThemeUI();
-  if (themeBtn) {
-    themeBtn.addEventListener('click', (e) => {
+  for (const button of themeButtons) {
+    button.addEventListener('click', (e) => {
       const next = document.documentElement.dataset.theme === 'starlit' ? 'imperial' : 'starlit';
       document.documentElement.dataset.theme = next;
       try { localStorage.setItem('aoe4.theme', next); } catch {}
@@ -131,15 +132,16 @@
   }
 
   /* ---------- SFX Toggle ---------- */
-  const sfxBtn = document.querySelector('[data-sfx-toggle]');
-  const sfxIcon = document.querySelector('[data-sfx-icon]');
+  const soundButtons = document.querySelectorAll('[data-sfx-toggle]');
   function syncSfxUI() {
-    if (sfxIcon) sfxIcon.textContent = sfxEnabled ? '🔊' : '🔇';
-    if (sfxBtn) sfxBtn.setAttribute('aria-pressed', String(sfxEnabled));
+    for (const button of soundButtons) {
+      button.querySelector('[data-sfx-icon]').textContent = sfxEnabled ? '🔊' : '🔇';
+      button.setAttribute('aria-pressed', String(sfxEnabled));
+    }
   }
   syncSfxUI();
-  if (sfxBtn) {
-    sfxBtn.addEventListener('click', (e) => {
+  for (const button of soundButtons) {
+    button.addEventListener('click', (e) => {
       sfxEnabled = !sfxEnabled;
       try { localStorage.setItem('aoe4.sfx', sfxEnabled ? '1' : '0'); } catch {}
       syncSfxUI();
