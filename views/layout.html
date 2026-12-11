@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=draft-art-clock1">
+<link rel="stylesheet" href="/static/site.css?v=local-pass7">
 {{if eq .View "player"}}<link rel="stylesheet" href="/static/player-dashboard.css?v=3">{{end}}
 {{if and (not .Admin) .Account.Player (not .Account.MustChange)}}<script src="/static/player-dashboard.js?v=2" defer></script>{{end}}
 {{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=control2">{{end}}
@@ -13,7 +13,7 @@
 {{if .Admin}}<script src="/static/admin.js?v=control2" defer></script>{{end}}
 {{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
 {{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=4" defer></script>{{end}}
-{{if eq .View "home"}}<script src="/static/home-news.js?v=1" defer></script>{{end}}
+{{if eq .View "home"}}<script src="/static/home-news.js?v=2" defer></script>{{end}}
 </head>
 <body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}{{if eq .View "match-draft"}} draft-page{{end}}{{if eq .View "player"}} player-dashboard-page{{end}}">
 <a class="skip" href="#content">{{tr $.Lang "Skip to content"}}</a>
@@ -24,7 +24,7 @@
     <div class="account-nav">
       <div class="header-preferences">{{template "header-preference-buttons" .}}</div>
       <a class="secondary compact language-switch" href="{{.LocaleURL}}" lang="{{if eq .Lang "fa"}}en{{else}}fa{{end}}">{{.LocaleLabel}}</a>
-      {{if not .Admin}}<a class="secondary compact player-nav{{if .Account.Player}} signed-in{{end}}" href="/player" aria-label="{{if .Account.Player}}{{tr .Lang "Signed in as"}} {{.Account.Name}}{{else}}{{tr .Lang "Player dashboard"}}{{end}}">{{template "icon" "user-round"}}<span class="player-nav-label">{{if .Account.Player}}<bdi>{{.Account.Name}}</bdi>{{else}}{{tr .Lang "Player dashboard"}}{{end}}</span></a>{{end}}
+      {{if not .Admin}}<a class="secondary compact player-nav{{if .Account.Player}} signed-in{{end}}" href="/player" aria-label="{{if .Account.Player}}{{displayName .Account.Name}}{{else}}{{tr .Lang "Player dashboard"}}{{end}}">{{template "icon" "user-round"}}<span class="player-nav-label">{{if .Account.Player}}<bdi>{{displayName .Account.Name}}</bdi>{{else}}{{tr .Lang "Player dashboard"}}{{end}}</span></a>{{end}}
       {{if .Account.ID}}<form class="header-signout" method="post" action="{{.Prefix}}/logout"><button class="secondary compact" type="submit">{{tr $.Lang "Sign out"}}</button></form>{{end}}
       {{if and .Admin (not .Account.ID)}}<a class="secondary compact" target="_blank" rel="noopener noreferrer" href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{end}}
       {{if or (not .Admin) (and .Account.ID (not .Account.MustChange))}}
@@ -32,7 +32,7 @@
         <summary class="secondary compact" aria-label="{{tr .Lang "Open navigation"}}">{{template "icon" "menu"}} {{if .Section}}{{tr .Lang .Section}}{{else}}{{tr $.Lang "Menu"}}{{end}}</summary>
         <nav aria-label="{{if .Admin}}{{tr .Lang "Administration"}}{{else}}{{tr .Lang "Main navigation"}}{{end}}" class="nav mobile-nav">
           {{template "navigation-links" .}}
-          {{if not .Admin}}<a href="/player">{{template "icon" "user-round"}}{{if .Account.Player}}<span>{{tr .Lang "Signed in as"}} <bdi>{{.Account.Name}}</bdi></span>{{else}}{{tr $.Lang "Player dashboard"}}{{end}}</a>
+          {{if not .Admin}}<a href="/player">{{template "icon" "user-round"}}{{if .Account.Player}}<span><bdi>{{displayName .Account.Name}}</bdi></span>{{else}}{{tr $.Lang "Player dashboard"}}{{end}}</a>
           <div class="mobile-preferences">{{template "header-preference-buttons" .}}</div>
           {{if .Account.ID}}<form class="mobile-signout" method="post" action="/logout"><button class="secondary compact" type="submit">{{tr $.Lang "Sign out"}}</button></form>{{end}}{{end}}
         </nav>

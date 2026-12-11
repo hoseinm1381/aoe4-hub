@@ -148,6 +148,7 @@ func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
 			return prefix + "/match/" + url.PathEscape(id)
 		},
 		"percent": func(value float64) string { return fmt.Sprintf("%.1f%%", value) },
+		"displayName": displayName,
 	}).ParseFS(assets, "views/*.html")
 	if err != nil {
 		return nil, err

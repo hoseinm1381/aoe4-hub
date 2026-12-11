@@ -30,7 +30,14 @@
   <div class="event-grid">{{range .Events}}{{template "event-card" .}}{{end}}</div>
 </section>{{end}}
 <section class="section">
-  <a class="tile format-entry" href="/formats"><img src="/static/icons/swords.png" width="56" height="56" alt=""><div><strong>{{tr .Lang "Formats & tools"}}</strong><span>{{tr .Lang "Civ Shop"}} · {{tr .Lang "Team Elo"}}</span></div></a>
+  <div class="tile format-entry">
+    <a class="format-home" href="/formats">{{template "icon" "swords"}}<strong>{{tr .Lang "Formats & tools"}}</strong></a>
+    <div class="format-options">
+      <a href="/draft">{{tr .Lang "Practice draft"}}</a>
+      <a href="/civ-shop">{{tr .Lang "Civ Shop"}}</a>
+      <a href="/team-elo">{{tr .Lang "Team Elo"}}</a>
+    </div>
+  </div>
 </section>
 
 <section class="aoe4-fun-bar" data-age-toy>

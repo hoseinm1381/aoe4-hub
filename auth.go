@@ -132,6 +132,16 @@ func tokenHash(token string) []byte {
 	return hash[:]
 }
 
+func displayName(name string) string {
+	name = strings.TrimSpace(name)
+	if len(name) > len("player:") && strings.EqualFold(name[:len("player:")], "player:") {
+		if rest := strings.TrimSpace(name[len("player:"):]); rest != "" {
+			return rest
+		}
+	}
+	return name
+}
+
 func cookieName(admin bool) string {
 	if admin {
 		return "aoe4_admin"

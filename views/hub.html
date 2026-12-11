@@ -15,15 +15,13 @@
       {{else}}<a href="{{.StoryURL}}">{{tr $.Lang "View tournament results"}}</a>{{end}}
     </article>{{end}}
     {{with index .HomeNews 0}}{{if or (eq .Status "Tournament completed") (eq .Status "Between tournaments")}}
-    <article class="panel feed-card feed-tool"><img src="{{coinFace false}}" width="54" height="54" alt="" loading="lazy">
+    <article class="panel feed-card feed-tool"><img src="{{coinFace false}}" width="28" height="28" alt="" loading="lazy">
       <div><h3>{{tr $.Lang "Civ Shop"}}</h3><p class="muted">{{tr $.Lang "Draft a lineup with Madok Coins."}}</p><a href="/civ-shop">{{tr $.Lang "Open Civ Shop"}}</a></div>
     </article>{{end}}{{end}}
   </div>
   <div class="news-controls" data-news-controls hidden>
-    <button class="secondary compact news-direction" type="button" data-news-step="-1" aria-label="{{tr .Lang "Previous story"}}"><span aria-hidden="true">‹</span></button>
-    <span class="news-position" data-news-position aria-hidden="true"></span>
-    <button class="secondary compact news-direction" type="button" data-news-step="1" aria-label="{{tr .Lang "Next story"}}"><span aria-hidden="true">›</span></button>
-    <button class="secondary compact" type="button" data-news-toggle data-pause="{{tr .Lang "Pause news rotation"}}" data-resume="{{tr .Lang "Resume news rotation"}}"></button>
+    <button class="news-direction" type="button" data-news-step="-1" aria-label="{{tr .Lang "Previous story"}}"><span aria-hidden="true">‹</span></button>
+    <button class="news-direction" type="button" data-news-step="1" aria-label="{{tr .Lang "Next story"}}"><span aria-hidden="true">›</span></button>
   </div>
   </div>
 </section>
