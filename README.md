@@ -59,7 +59,7 @@ The `sync` command refreshes public ranked ratings from AoE4 World. Use `civ-syn
 
 ## Artwork
 
-The public checkout uses [Lucide](https://github.com/lucide-icons/lucide/tree/a05d1700c9aad259b076faa696107d303823bec5) icons, with the [license](static/icons/LICENSE.txt) included. You can supply your own licensed coin artwork at `static/madok-coin.webp` and `static/madok-coin-back.webp`, and civilization flag WebP files named by lowercase, underscore-separated civilization name under `static/flags/`. Rebuild after adding artwork.
+The public checkout includes [Lucide](https://github.com/lucide-icons/lucide/tree/a05d1700c9aad259b076faa696107d303823bec5) icons with their [license](static/icons/LICENSE.txt), and civilization flags under `static/flags/`. Go embeds these files in the server binary. When adding a civilization, commit its WebP flag with the lowercase, underscore-separated civilization name. You can supply licensed coin artwork at `static/madok-coin.webp` and `static/madok-coin-back.webp` before building.
 
 Persian typography uses [Vazirmatn 33.003](https://github.com/rastikerdar/vazirmatn/releases/tag/v33.003), with the [SIL Open Font License](static/fonts/OFL.txt) included.
 

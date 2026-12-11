@@ -7,7 +7,6 @@
 /ops/haproxy-aoe4*
 /ops/matteo.*
 /ops/stage.sh
-/static/flags/
 /static/madok-coin*.webp
 *.sqlite
 *.sqlite-*
