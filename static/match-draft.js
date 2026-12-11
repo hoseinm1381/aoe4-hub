@@ -8,6 +8,53 @@
   let submitting = false;
   let dismissedTurn = "";
 
+  const toast = document.querySelector("[data-turn-toast]");
+  const baseTitle = document.title;
+  let previousTurn = "";
+  let previousPhase = "";
+  let hideToast;
+  let serverOffset = 0;
+  let pendingScroll = false;
+  toast?.querySelector("button").addEventListener("click", () => { toast.hidden = true; });
+
+  function tick() {
+    const clock = panel.querySelector("[data-clock]");
+    if (!clock) return;
+    const seconds = Math.max(0, Math.ceil((Number(clock.dataset.clock)*1000 - Date.now() - serverOffset)/1000));
+    clock.querySelector("output").textContent = Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2, "0");
+    clock.classList.toggle("urgent", seconds <= 5);
+  }
+
+  function guideTurn() {
+    const turn = panel.querySelector("[data-turn-key]");
+    const key = turn?.dataset.turnKey || "";
+    const civs = panel.querySelector("#draft-civilizations");
+    const phase = civs ? "civs" : "maps";
+    if (phase === "civs" && phase !== previousPhase) pendingScroll = true;
+    if (phase === "maps") pendingScroll = false;
+    previousPhase = phase;
+    if (pendingScroll && !document.hidden) {
+      pendingScroll = false;
+      requestAnimationFrame(() => {
+        const target = panel.querySelector("#draft-civilizations");
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:"start",behavior:"instant"});
+      });
+    }
+    const label = turn?.querySelector("h2")?.textContent;
+    document.title = label ? label + " · " + baseTitle : baseTitle;
+    if (key !== previousTurn && toast) {
+      clearTimeout(hideToast);
+      toast.hidden = !key;
+      if (key) {
+        toast.querySelector("[role=status]").textContent = label + " · " + turn.querySelector("p").textContent;
+        hideToast = setTimeout(() => { toast.hidden = true; }, 6500);
+      }
+    }
+    previousTurn = key;
+    tick();
+  }
+
   function preparePanel() {
     for (const field of panel.querySelectorAll("[data-copy-field] input")) {
       if (field.hasAttribute("data-draft-invite")) field.value = new URL(field.value, location.origin).href;
@@ -54,6 +101,8 @@
       location.assign(panel.dataset.draftUrl);
       return;
     }
+    const stamp = Date.parse(response.headers.get("Date"));
+    if (Number.isFinite(stamp)) serverOffset = stamp + 500 - Date.now();
     if (response.status === 304) {
       networkStatus.hidden = true;
       return;
@@ -82,6 +131,7 @@
     } else if (active?.matches("[data-draft-invite]")) {
       [...panel.querySelectorAll("[data-draft-invite]")].find(field => field.ariaLabel === active.ariaLabel)?.focus({ preventScroll: true });
     }
+    guideTurn();
     etag = updateTag ? response.headers.get("ETag") || "" : "";
     networkStatus.hidden = true;
   }
@@ -135,6 +185,8 @@
   });
 
   preparePanel();
-  window.setInterval(refresh, 1500);
+  guideTurn();
+  window.setInterval(tick, 250);
+  window.setInterval(refresh, 1000);
   document.addEventListener("visibilitychange", refresh);
 })();

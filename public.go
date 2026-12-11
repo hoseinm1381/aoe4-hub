@@ -36,7 +36,7 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 	}
 	p.HomeNews = homeNews(events, signup, closedSignup)
 	queries := []struct{ label, href, query string }{
-		{"Registered players", "/leaderboard", "SELECT count(*) FROM players"},
+		{"Community members", "/leaderboard", "SELECT count(*) FROM players"},
 		{"Recorded matches", "/tournaments", "SELECT count(*) FROM matches"},
 		{"Tournament archives", "/tournaments", "SELECT count(*) FROM tournaments WHERE status IN ('archived','completed')"},
 	}

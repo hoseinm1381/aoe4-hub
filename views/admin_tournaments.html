@@ -25,7 +25,7 @@
       <summary>{{tr .Lang "Tournament map pool"}}</summary>
       <p class="muted">{{tr .Lang "Leave empty to use the full map catalog."}}</p>
       <div class="tournament-map-grid">
-        {{range .MapCatalog}}{{if .Available}}<label class="checkbox"><input type="checkbox" name="maps" value="{{.Name}}"{{if index $.SelectedMaps .Name}} checked{{end}}> <bdi>{{.Name}}</bdi></label>{{end}}{{end}}
+        {{range .MapCatalog}}{{if .Available}}<label class="checkbox"><input type="checkbox" name="maps" value="{{.Name}}"{{if index $.SelectedMaps .Name}} checked{{end}}> {{template "map-art" .Name}}<bdi>{{.Name}}</bdi></label>{{end}}{{end}}
       </div>
     </details>
 
@@ -120,9 +120,9 @@
       </div>
       <details class="admin-subdetails"><summary>{{tr $.Lang "Tournament map pool"}}</summary>
         {{if .Editable}}<form method="post" action="{{$.Prefix}}/tournament/{{.ID}}" class="fields">
-          <div class="tournament-map-grid">{{range .Maps}}<label class="checkbox"><input type="checkbox" name="maps" value="{{.Name}}"{{if .Selected}} checked{{end}}> <bdi>{{.Name}}</bdi></label>{{end}}</div>
+          <div class="tournament-map-grid">{{range .Maps}}<label class="checkbox"><input type="checkbox" name="maps" value="{{.Name}}"{{if .Selected}} checked{{end}}> {{template "map-art" .Name}}<bdi>{{.Name}}</bdi></label>{{end}}</div>
           <button name="action" value="save_maps" class="secondary compact">{{tr $.Lang "Save map pool"}}</button>
-        </form>{{else if .Pool}}<ul class="tournament-map-grid plain-list">{{range .Pool}}<li><bdi>{{.}}</bdi></li>{{end}}</ul>{{else}}<p class="muted">{{tr $.Lang "Full map catalog"}}</p>{{end}}
+        </form>{{else if .Pool}}<ul class="tournament-map-grid plain-list">{{range .Pool}}<li>{{template "map-art" .}}<bdi>{{.}}</bdi></li>{{end}}</ul>{{else}}<p class="muted">{{tr $.Lang "Full map catalog"}}</p>{{end}}
       </details>
     </article>
   {{else}}<p class="muted">{{tr .Lang "No active or upcoming tournaments."}}</p>{{end}}{{end}}

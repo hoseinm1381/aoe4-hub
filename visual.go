@@ -35,6 +35,26 @@ func civilizationFlag(name string) string {
 	return artworkURL("static/flags/unknown.webp", "/static/icons/shield.png")
 }
 
+func mapImage(name string) string {
+	slug := strings.Join(strings.Fields(strings.ToLower(strings.NewReplacer("'", "", "’", "").Replace(name))), "-")
+	switch slug {
+	case "black-forest":
+		slug = "blackforest"
+	case "lake-side":
+		slug = "lakeside"
+	case "high-view":
+		slug = "highview"
+	case "shamble-hill":
+		slug = "shamble-hills"
+	case "egc-golden-stream":
+		slug = "golden-stream"
+	}
+	if slug == "" || strings.Trim(slug, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return ""
+	}
+	return artworkURL("static/maps/"+slug+".webp", "")
+}
+
 func coinFace(back bool) string {
 	front := artworkURL("static/madok-coin.webp", "/static/icons/trophy.png")
 	if back {
@@ -52,7 +72,7 @@ func artworkURL(path, fallback string) string {
 
 func metricIcon(label string) string {
 	switch label {
-	case "Registered players", "Player records":
+	case "Community members", "Player records":
 		return "users"
 	case "Recorded matches", "Results to review":
 		return "swords"

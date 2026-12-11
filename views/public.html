@@ -68,7 +68,7 @@
 {{if .Event.GroupURL}}<a href="{{.Event.GroupURL}}">{{tr .Lang "Open event group"}}</a>{{end}}
 {{if .Event.SignupOpen}}<a href="/register">{{tr .Lang "Register for the next event"}}</a>{{end}}
 </div>
-{{if .Maps}}<details class="panel"><summary>{{tr .Lang "Tournament map pool"}}</summary><p>{{range $i, $map := .Maps}}{{if $i}} · {{end}}<bdi>{{$map}}</bdi>{{end}}</p></details>{{end}}
+{{if .Maps}}<details class="panel"><summary>{{tr .Lang "Tournament map pool"}}</summary><ul class="map-gallery">{{range .Maps}}<li>{{template "map-art" .}}<bdi>{{.}}</bdi></li>{{end}}</ul></details>{{end}}
 {{if and .Event.GroupURL (not .Event.Matches)}}
   {{if not .Event.Winner}}<p class="panel">{{tr .Lang "Follow the event in its group."}}</p>{{end}}
 {{else if eq .Event.Kind "custom"}}

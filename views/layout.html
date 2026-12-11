@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=hub-layout2">
+<link rel="stylesheet" href="/static/site.css?v=draft-art-clock1">
 {{if eq .View "player"}}<link rel="stylesheet" href="/static/player-dashboard.css?v=3">{{end}}
 {{if and (not .Admin) .Account.Player (not .Account.MustChange)}}<script src="/static/player-dashboard.js?v=2" defer></script>{{end}}
 {{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=control2">{{end}}
-<script src="/static/site.js?v=hub-layout2" defer></script>
+<script src="/static/site.js?v=draft-art-clock1" defer></script>
 {{if .Admin}}<script src="/static/admin.js?v=control2" defer></script>{{end}}
 {{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
-{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=3" defer></script>{{end}}
+{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=4" defer></script>{{end}}
 {{if eq .View "home"}}<script src="/static/home-news.js?v=1" defer></script>{{end}}
 </head>
 <body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}{{if eq .View "match-draft"}} draft-page{{end}}{{if eq .View "player"}} player-dashboard-page{{end}}">
@@ -77,7 +77,7 @@
 </div>
 <footer class="footer"><div><strong>⚔️ AoE4 Hub</strong>{{if .Admin}}<a target="_blank" rel="noopener noreferrer" href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{else}}
 <a href="https://discord.gg/5hRSHesJ">Discord</a><a href="https://t.me/persianaoe4">Telegram</a><a href="https://aoe4world.com/">AoE4 World</a>
-<p class="asset-credit">Age of Empires IV © Microsoft Corporation. AoE4 Hub was created under Microsoft’s <a href="https://www.xbox.com/en-US/developers/rules">Game Content Usage Rules</a> using assets from Age of Empires IV. Microsoft does not endorse or sponsor AoE4 Hub.</p>{{end}}</div></footer>
+<p class="asset-credit">Age of Empires IV © Microsoft Corporation. AoE4 Hub was created under Microsoft’s <a href="https://www.xbox.com/en-US/developers/rules">Game Content Usage Rules</a> using assets from Age of Empires IV. Map previews via <a href="https://aoe2cm.net/preset/hekyr">AoE2CM</a> and <a href="https://aoe4.uk/maps">AoE4 Community Tournaments</a>. Microsoft does not endorse or sponsor AoE4 Hub.</p>{{end}}</div></footer>
 </body>
 </html>{{end}}
 

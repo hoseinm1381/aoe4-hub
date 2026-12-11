@@ -84,7 +84,7 @@
   </section>
   <section class="panel"><h2>{{tr .Lang "Maps in tournament results"}}</h2>
     {{if .MapStatistics}}<ul class="plain-list visual-stats">{{range .MapStatistics}}<li>
-      {{template "icon" "shield"}}<div><strong><bdi>{{.Name}}</bdi></strong>
+      {{if mapImage .Name}}{{template "map-art" .Name}}{{else}}{{template "icon" "shield"}}{{end}}<div><strong><bdi>{{.Name}}</bdi></strong>
       <progress value="{{.Recorded}}" max="{{$.StatMatches}}" aria-label="{{tr $.Lang "Recorded results"}}"></progress></div><bdi>{{.Recorded}}</bdi>
     </li>{{end}}</ul>{{else}}<p class="muted">{{tr .Lang "No maps were recorded for these results."}}</p>{{end}}
   </section>

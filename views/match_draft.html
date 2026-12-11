@@ -2,7 +2,7 @@
 {{if .MatchDraft.CanCreate}}
 <section class="feature-banner match-draft-intro">
   <div><h2>{{tr $.Lang "Persian League 3 map pool"}}</h2>
-    <p>{{tr $.Lang "Ban four maps, draw one of the three left, then pick civilizations in secret."}}</p></div>
+    <p>{{tr $.Lang "Ban four maps, draw one of the three left, then pick civilizations in secret."}}</p><p>{{tr $.Lang "At zero, an available map or civilization is chosen automatically."}}</p></div>
   <img src="/static/icons/swords.png" width="94" height="94" alt="">
 </section>
 <div class="split">
@@ -17,15 +17,20 @@
     <button name="mode" value="solo" class="secondary">{{tr $.Lang "Start solo practice"}}</button>
   </form>
 </div>
+<ul class="map-gallery">{{range .MatchDraft.Maps}}<li>{{template "map-art" .Name}}<bdi>{{.Name}}</bdi></li>{{end}}</ul>
 {{else}}
 <p class="notice problem" data-draft-connection hidden role="status">{{tr .Lang "Connection interrupted. Reconnecting to the draft…"}}</p>
 {{template "draft-live-panel" .}}
 {{end}}
+<div class="turn-toast" data-turn-toast hidden><div role="status" aria-live="assertive" aria-atomic="true"></div><button type="button" class="secondary compact" aria-label="{{tr .Lang "Dismiss turn reminder"}}">×</button></div>
 {{if .Dorham.Prompt}}{{template "player-dorham-prompt" .}}{{end}}
 {{end}}
 
 {{define "draft-live-panel"}}
 <div data-draft-live data-draft-url="{{.MatchDraft.URL}}" {{if .MatchDraft.Live}}data-draft-poll{{end}}>
+{{with .MatchDraft}}{{if .Deadline}}<aside class="draft-clock" data-clock="{{.Deadline}}" aria-label="{{tr $.Lang "Turn timer"}}">
+ <div><strong>{{if or .CanBan .CanPick}}{{tr $.Lang "Your turn"}}{{else}}{{tr $.Lang .Stage}}{{end}}</strong><small>{{if .Map}}{{tr $.Lang "Civilization picks"}}{{else}}<bdi>{{if .Practice}}{{tr $.Lang .CurrentName}}{{else}}{{.CurrentName}}{{end}}</bdi> · {{tr $.Lang "Map ban"}}{{end}}</small></div>
+ <output role="timer" aria-live="off" dir="ltr">–:––</output></aside>{{end}}{{end}}
 {{if .Problem}}<p class="notice problem" role="alert">{{tr .Lang .Problem}}</p>{{end}}
 {{with .MatchDraft}}
 <section class="panel draft-arena">
@@ -36,6 +41,9 @@
     {{if .Observer}}<span class="draft-observer">{{tr $.Lang "Observer · read only"}}</span>{{if .ParticipantURL}}<a class="secondary compact" href="{{.ParticipantURL}}">{{tr $.Lang "Open match draft"}}</a>{{end}}
     {{else}}<a class="secondary compact" href="{{if .Official}}/player?view=matches{{else}}/draft{{end}}">{{if .Official}}{{tr $.Lang "My matches"}}{{else}}{{tr $.Lang "Practice draft"}}{{end}}</a>{{end}}
   </header>
+  {{if and .Official .CanBan (not .Started)}}<form method="post" action="{{.URL}}" class="draft-callout">
+ <div><strong>{{tr $.Lang "Start the 30-second draft clock"}}</strong><p>{{tr $.Lang "At zero, an available map or civilization is chosen automatically."}}</p></div>
+ <input type="hidden" name="revision" value="{{.Revision}}"><button name="action" value="start">{{tr $.Lang "Start timer"}}</button></form>{{end}}
   {{if .CanJoin}}
     <form method="post" action="{{.URL}}" class="draft-callout" data-callout="join">
       <div><h2>{{tr $.Lang "Join as guest"}}</h2><p>{{tr $.Lang "Take the second seat to ban maps and pick a civilization."}}</p></div>
@@ -79,7 +87,7 @@
   </section>{{end}}
   {{if or (not .Outcome) .Reveal}}
   {{if ne .Stage "Waiting for a guest"}}
-  {{if .Map}}<p class="draft-selected-map"><span>{{tr $.Lang "Selected map"}}</span><strong><bdi>{{.Map}}</bdi></strong></p>
+  {{if .Map}}<p class="draft-selected-map">{{template "map-art" .Map}}<span>{{tr $.Lang "Selected map"}}</span><strong><bdi>{{.Map}}</bdi></strong></p>
   {{else}}<p class="draft-turn" role="status">{{tr $.Lang "Map ban"}} <bdi>{{.Turn}} / 4</bdi> · <strong><bdi>{{if .Practice}}{{tr $.Lang .CurrentName}}{{else}}{{.CurrentName}}{{end}}</bdi></strong> · {{if .CanBan}}{{tr $.Lang "Your turn"}}{{else}}{{tr $.Lang "Waiting for the captain"}}{{end}}</p>{{end}}
 
   <div class="draft-steps" id="draft-maps" tabindex="-1" aria-label="{{tr $.Lang "Map ban order"}}">
@@ -90,7 +98,7 @@
   {{else}}<div class="draft-map-grid">{{end}}
     {{range .Maps}}<button name="choice" value="{{.Name}}" class="draft-map-tile" data-map-state="{{.State}}"
       {{if or (not $.MatchDraft.CanBan) .State}}disabled{{end}}>
-      {{template "icon" "shield"}}<strong><bdi>{{.Name}}</bdi></strong>
+      {{template "map-art" .Name}}<strong><bdi>{{.Name}}</bdi></strong>
       <small>{{if eq .State "Banned"}}× {{else if eq .State "Selected map"}}✓ {{end}}{{if .State}}{{tr $.Lang .State}}{{else if $.MatchDraft.CanBan}}{{tr $.Lang "Ban map"}}{{else}}{{tr $.Lang "In map pool"}}{{end}}</small>
     </button>{{end}}
   {{if .CanBan}}</form>{{else}}</div>{{end}}
@@ -159,3 +167,5 @@
 </section>
 {{end}}{{end}}
 {{end}}
+
+{{define "map-art"}}{{with mapImage .}}<img class="map-preview" src="{{.}}" alt="" width="96" height="96" loading="lazy" decoding="async">{{end}}{{end}}

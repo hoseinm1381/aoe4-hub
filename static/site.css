@@ -1882,3 +1882,17 @@ body.public.draft-page { background: var(--bg); }
   .section-head > a { min-block-size:36px; display:inline-flex; align-items:center; }
   .table-wrap { overscroll-behavior-inline:contain; }
 }
+
+/* Map artwork stays uncropped so that the terrain layout remains legible. */
+.map-preview { display:block; object-fit:contain; flex:none; }
+.map-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr)); gap:.65rem; list-style:none; padding:0; margin-block:1rem; }
+.map-gallery li { display:grid; justify-items:center; align-content:center; gap:.4rem; border:1px solid var(--edge-strong); border-radius:var(--radius-sm); padding:.6rem; text-align:center; }
+.map-gallery img,.draft-map-tile img { width:min(100%,6rem); height:5rem; }
+.draft-map-tile[data-map-state="Banned"] img,.draft-map-tile[data-map-state="Not drawn"] img { filter:grayscale(1); opacity:.5; }
+.draft-selected-map img,.tournament-map-grid img,td>.map-preview { width:2.5rem; height:2.5rem; }
+.draft-clock { position:sticky; top:var(--draft-scroll-offset,70px); z-index:4; display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.5rem 1rem; background:var(--surface); color:var(--fg); border:2px solid var(--gold); border-radius:var(--radius-sm); margin-block-end:.6rem; box-shadow:0 3px 10px #0003; }
+.draft-clock div {display:grid;line-height:1.3}
+.draft-clock output { font:700 clamp(1.65rem,4vw,2.4rem)/1.1 system-ui; font-variant-numeric:tabular-nums; }
+.draft-clock.urgent { border-color:var(--crimson); }
+.draft-page #draft-civilizations,.draft-page #draft-maps { scroll-margin-block-start:calc(var(--draft-scroll-offset,70px) + 4.5rem); }
+.turn-toast:not([hidden]) { position:fixed; z-index:20; inset-inline:0; bottom:max(1rem,env(safe-area-inset-bottom)); width:fit-content; max-width:calc(100% - 2rem); margin-inline:auto; display:flex; align-items:center; gap:.75rem; background:var(--surface); color:var(--fg); border:2px solid var(--gold); box-shadow:0 6px 24px #0005; border-radius:var(--radius-sm); padding:.55rem .8rem; font-weight:750; }

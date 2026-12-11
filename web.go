@@ -135,7 +135,7 @@ func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
 	t, err := template.New("views").Funcs(template.FuncMap{
 		"label": statusLabel, "picks": formatPicks,
 		"metricIcon": metricIcon, "tr": translate,
-		"civilizationFlag": civilizationFlag, "coinFace": coinFace,
+		"mapImage": mapImage, "civilizationFlag": civilizationFlag, "coinFace": coinFace,
 		"dorhamURL": func() string { return dorhamURL },
 		"draftCopy": func(lang, label, address, action string) struct{ Lang, Label, URL, Action string } {
 			return struct{ Lang, Label, URL, Action string }{lang, label, address, action}

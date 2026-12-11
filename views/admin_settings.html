@@ -73,7 +73,7 @@
       <td><input form="map-edit-{{$i}}" name="name" aria-label="{{tr $.Lang "Name"}} · {{$m.Name}}" value="{{$m.Name}}" required maxlength="80"></td>
       <td><input form="map-edit-{{$i}}" name="category" aria-label="{{tr $.Lang "Category"}} · {{$m.Name}}" value="{{$m.Category}}" list="map-categories" required maxlength="40"></td>
       <td><select form="map-edit-{{$i}}" name="status" aria-label="{{tr $.Lang "Status"}} · {{$m.Name}}"><option value="active"{{if $m.Available}} selected{{end}}>{{tr $.Lang "Active"}}</option><option value="inactive"{{if not $m.Available}} selected{{end}}>{{tr $.Lang "Inactive"}}</option></select></td>
-      <td><form method="post" action="{{$.Prefix}}/settings" id="map-edit-{{$i}}"><input type="hidden" name="original_id" value="{{$m.ID}}">
+      <td>{{template "map-art" $m.Name}}<form method="post" action="{{$.Prefix}}/settings" id="map-edit-{{$i}}"><input type="hidden" name="original_id" value="{{$m.ID}}">
         <button class="secondary compact" name="action" value="edit_map">{{tr $.Lang "Save map"}}</button></form></td>
     </tr>{{end}}</tbody>
   </table></div>

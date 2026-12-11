@@ -319,3 +319,65 @@ func TestDashboardSeparatesAndPaginatesArchive(t *testing.T) {
 		t.Fatalf("unexpected paginated archive: %v %v", items, err)
 	}
 }
+
+func TestTimedOfficialDraft(t *testing.T) {
+	db := testDatabase(t)
+	if _, err := db.Exec(`INSERT INTO players(id,name,name_key) VALUES(1,'One','one'),(2,'Two','two');
+ INSERT INTO tournaments(id,name,kind,status) VALUES('budget','Budget','league','active');
+ INSERT INTO settings VALUES('budget_draft:budget','hekyr');
+ INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id) VALUES('first','budget','League','BO1','One','Two',1,2);
+ INSERT INTO civ_picks(player_id,player_name,seed,budget,spent,minimum,count,selection,created,tournament_id) VALUES
+ (1,'One','Seed A',10,10,1,1,'{"English":1}','','budget'),(2,'Two','Seed A',10,10,1,1,'{"French":1}','','budget');`); err != nil {
+		t.Fatal(err)
+	}
+	a := app{db: db}
+	if err := a.updateDraftRoom("first", "", 1, nil, "start", "", ":0", ""); err != nil {
+		t.Fatal(err)
+	}
+	room, err := loadDraftRoom(db, "first", "")
+	if err != nil || room.Deadline == 0 {
+		t.Fatal(room, err)
+	}
+	for range 4 {
+		if _, err = db.Exec("UPDATE draft_clocks SET deadline=1 WHERE room_id=?", room.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err = expireDraftTurn(db, room.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err = expireDraftTurn(db, room.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	room, err = loadDraftRoom(db, "first", "")
+	if err != nil || room.Map == "" || len(room.Bans) != 4 {
+		t.Fatal(room, err)
+	}
+	seen := map[string]bool{room.Map: true}
+	for _, n := range room.Bans {
+		if seen[n] {
+			t.Fatal("repeated map", n)
+		}
+		seen[n] = true
+	}
+	if err = a.updateDraftRoom("first", "", 1, nil, "pick", "English", room.revision(), room.ID); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := loadDraftRoom(db, "first", "")
+	if err != nil || pending.Deadline != room.Deadline || pending.Civ[1] != "" {
+		t.Fatal(pending, err)
+	}
+	if _, err = db.Exec("UPDATE draft_clocks SET deadline=1 WHERE room_id=?", room.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.updateDraftRoom("first", "", 2, nil, "pick", "French", pending.revision(), room.ID); err == nil {
+		t.Fatal("accepted late pick")
+	}
+	if err = expireDraftTurn(db, room.ID); err != nil {
+		t.Fatal(err)
+	}
+	room, err = loadDraftRoom(db, "first", "")
+	if err != nil || room.Civ != [2]string{"English", "French"} || room.Deadline != 0 {
+		t.Fatal(room, err)
+	}
+}
