@@ -42,6 +42,7 @@ type draftRoom struct {
 	Version          int
 	Bans             []string
 	Civ              [2]string
+	ResetBy          int64
 }
 
 type draftCard struct {
@@ -60,6 +61,8 @@ type matchDraftView struct {
 	Picks                                                                                 [2]draftCard
 	Maps, Civs                                                                            []draftCard
 	Outcome                                                                               *resultReport
+	CanReset, OwnReset                                                                    bool
+	ResetName                                                                             string
 }
 
 type pendingLineup struct {
@@ -175,8 +178,9 @@ func (a *app) playerLineup(player int64) (pendingLineup, error) {
 func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 	var room draftRoom
 	rows, err := q.Query(`SELECT r.id,COALESCE(r.match_id,''),r.host_key,r.guest_key,r.solo,r.version,r.selected_map,
-		COALESCE(v.phase,''),COALESCE(v.side,0),COALESCE(v.choice,'') FROM draft_rooms r
+		COALESCE(v.phase,''),COALESCE(v.side,0),COALESCE(v.choice,''),COALESCE(CAST(s.value AS INTEGER),0) FROM draft_rooms r
 		LEFT JOIN draft_moves v ON v.room_id=r.id
+		LEFT JOIN settings s ON s.key='draft_reset:'||r.match_id
 		WHERE (r.match_id=? AND ?<>'') OR (r.id=? AND r.match_id IS NULL) ORDER BY v.turn`, matchID, matchID, roomID)
 	if err != nil {
 		return room, err
@@ -186,7 +190,7 @@ func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 		var phase, name string
 		var side int
 		if err := rows.Scan(&room.ID, &room.MatchID, &room.Host, &room.Guest, &room.Solo, &room.Version, &room.Map,
-			&phase, &side, &name); err != nil {
+			&phase, &side, &name, &room.ResetBy); err != nil {
 			return room, err
 		}
 		if phase == "ban" {
@@ -246,6 +250,14 @@ func makeMatchDraftView(room draftRoom, side int, canMove bool, m matchState, ca
 	}
 	v.CanJoin = v.Practice && side == 0 && len(room.Guest) == 0 && !room.Solo
 	v.Ready = [2]bool{room.Civ[0] != "", room.Civ[1] != ""}
+	v.CanReset = v.Official && v.Started && canMove && side > 0
+	if v.CanReset && room.ResetBy > 0 {
+		requester := matchDraftSide(m, room.ResetBy)
+		if requester > 0 {
+			v.ResetName = [2]string{v.First, v.Second}[requester-1]
+			v.OwnReset = side == requester
+		}
+	}
 	for i, name := range room.Civ {
 		if v.Reveal || side == i+1 {
 			v.Picks[i] = draftCard{Name: name, Flag: civilizationFlag(name)}
@@ -323,6 +335,13 @@ func (a *app) officialDraft(w http.ResponseWriter, r *http.Request, observe bool
 			http.Error(w, "Only the two captains may submit draft moves.", http.StatusForbidden)
 		}
 		return
+	}
+	if r.Method == http.MethodGet && r.URL.Query().Get("live") != "1" && r.URL.Query().Get("state") != "1" {
+		if err := a.loadDorhamProfile(r, &p); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
+		p.Dorham.Return = destination
 	}
 	a.serveDraft(w, r, &p, m, "", nil, observe)
 }
@@ -546,6 +565,14 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 		}
 	}
 	switch action {
+	case "request_reset", "approve_reset", "cancel_reset":
+		if matchID == "" || revision != room.revision() {
+			return draftError{http.StatusConflict, "The draft changed. Review it before resetting."}
+		}
+		if err := updateDraftReset(tx, room, player, action); err != nil {
+			return err
+		}
+		return tx.Commit()
 	case "ban":
 		if err := room.banMap(tx, side, player, choice, revision); err != nil {
 			return err
@@ -563,7 +590,34 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 	if _, err := tx.Exec("UPDATE draft_rooms SET selected_map=?,version=version+1 WHERE id=?", room.Map, room.ID); err != nil {
 		return err
 	}
+	if room.ResetBy != 0 {
+		if err := clearDraftReset(tx, matchID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+func updateDraftReset(tx *sql.Tx, room draftRoom, player int64, action string) error {
+	switch {
+	case action == "request_reset" && room.ResetBy == 0:
+		_, err := tx.Exec("INSERT INTO settings(key,value) VALUES('draft_reset:'||?,?)", room.MatchID, strconv.FormatInt(player, 10))
+		return err
+	case action == "cancel_reset" && room.ResetBy != 0:
+		return clearDraftReset(tx, room.MatchID)
+	case action == "approve_reset" && room.ResetBy != 0 && room.ResetBy != player:
+		if err := deleteOfficialDraft(tx, room.MatchID); err != nil {
+			return err
+		}
+		return audit(tx, strconv.FormatInt(player, 10), "players_reset_draft", room.MatchID, strconv.FormatInt(room.ResetBy, 10))
+	default:
+		return draftError{http.StatusConflict, "Only the other player can approve an open reset request."}
+	}
+}
+
+func clearDraftReset(tx *sql.Tx, id string) error {
+	_, err := tx.Exec("DELETE FROM settings WHERE key='draft_reset:'||?", id)
+	return err
 }
 
 func (room *draftRoom) banMap(tx *sql.Tx, side int, player int64, choice, revision string) error {
@@ -643,11 +697,18 @@ func resetMatchDraft(db *sql.DB, matchID, actor string) error {
 	if !enabled {
 		return errors.New("This match has no tournament draft.")
 	}
-	if _, err := tx.Exec("DELETE FROM draft_rooms WHERE match_id=?", matchID); err != nil {
+	if err := deleteOfficialDraft(tx, matchID); err != nil {
 		return err
 	}
 	if err := audit(tx, actor, "reset_match_draft", m.ID, ""); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func deleteOfficialDraft(tx *sql.Tx, id string) error {
+	if _, err := tx.Exec("DELETE FROM draft_rooms WHERE match_id=?", id); err != nil {
+		return err
+	}
+	return clearDraftReset(tx, id)
 }

@@ -49,6 +49,46 @@ func testDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
+func TestAdminTemporaryPlayerPIN(t *testing.T) {
+	db := testDatabase(t)
+	if _, err := db.Exec("INSERT INTO players(id,name,name_key) VALUES (1,'One','one')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := setAccount(db, "existing-login", "synthetic-password", "One", false); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newApp(db, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.routes()
+	signin := func(secret string) *httptest.ResponseRecorder {
+		return requestForm(h, "/login", url.Values{"user": {"existing-login"}, "password": {secret}}, nil)
+	}
+	old := signin("synthetic-password")
+	if old.Code != http.StatusSeeOther || len(old.Result().Cookies()) == 0 {
+		t.Fatal("player could not sign in before reset")
+	}
+	username, pin, err := issuePlayerPIN(db, account{Name: "Admin", Role: "admin"}, "1", "different-name")
+	if err != nil || username != "existing-login" || len(pin) != 4 || strings.Trim(pin, "0123456789") != "" {
+		t.Fatal("admin did not receive a four-digit PIN for the same account")
+	}
+	assertInt(t, db, 0, "SELECT count(*) FROM sessions")
+	if signin("synthetic-password").Code != http.StatusUnauthorized {
+		t.Fatal("the old password still works")
+	}
+	temporary := signin(pin)
+	if temporary.Header().Get("Location") != "/password" {
+		t.Fatal("temporary PIN did not require a password change")
+	}
+	const newPass = "updated-synthetic-password"
+	update := requestForm(h, "/password", url.Values{"old_password": {pin}, "new_password": {newPass}, "confirm_password": {newPass}},
+		temporary.Result().Cookies()[0])
+	if update.Code != http.StatusSeeOther || signin(pin).Code != http.StatusUnauthorized || signin(newPass).Header().Get("Location") != "/player" {
+		t.Fatal("a player could not replace the one-time PIN with their own password")
+	}
+}
+
 func TestMatchConfirmationSettlesExactlyOnce(t *testing.T) {
 	db := testDatabase(t)
 	if _, err := db.Exec(`INSERT INTO players(id,name,name_key) VALUES(1,'One','one'),(2,'Two','two'),(3,'Three','three');

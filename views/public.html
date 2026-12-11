@@ -6,7 +6,7 @@
   <p>{{tr $.Lang "Find your next match, follow the standings, and build your civilization lineup."}}</p>
   <div class="actions">
     {{with index .HomeNews 0}}<a class="button{{if .Registration}} registration-cta{{end}}" href="{{.URL}}">{{if .Registration}}{{template "icon" "clipboard-check"}}{{else}}{{template "icon" "trophy"}}{{end}} {{tr $.Lang .Action}}</a>{{end}}
-    <a class="secondary" href="/player">{{template "icon" "swords"}} {{tr $.Lang "My matches"}}</a>
+    <a class="secondary" href="{{if .Account.Player}}/player?view=matches{{else}}/player{{end}}">{{template "icon" "swords"}} {{tr $.Lang "My matches"}}</a>
   </div>
 </div>
 <div class="hero-side">

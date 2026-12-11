@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=tournament-control1">
+<link rel="stylesheet" href="/static/site.css?v=player-dashboard1">
+{{if eq .View "player"}}<link rel="stylesheet" href="/static/player-dashboard.css?v=1">{{end}}
 {{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=tournament-control1">{{end}}
 <script src="/static/site.js?v=imperial3" defer></script>
 {{if .Admin}}<script src="/static/admin.js?v=tournament-control1" defer></script>{{end}}
 {{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
 {{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=2" defer></script>{{end}}
 </head>
-<body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}{{if eq .View "match-draft"}} draft-page{{end}}">
+<body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}{{if eq .View "match-draft"}} draft-page{{end}}{{if eq .View "player"}} player-dashboard-page{{end}}">
 <a class="skip" href="#content">{{tr $.Lang "Skip to content"}}</a>
 <header class="header">
   <div class="header-inner">
@@ -22,15 +23,16 @@
       <button type="button" class="secondary compact icon-toggle" data-theme-toggle aria-label="{{tr .Lang "Switch theme"}}" title="{{tr .Lang "Switch theme"}}"><span data-theme-icon aria-hidden="true">🌙</span></button>
       <button type="button" class="secondary compact icon-toggle" data-sfx-toggle aria-label="{{tr .Lang "Toggle sound effects"}}" title="{{tr .Lang "Toggle sound effects"}}" aria-pressed="false"><span data-sfx-icon aria-hidden="true">🔇</span></button>
       <a class="secondary compact language-switch" href="{{.LocaleURL}}" lang="{{if eq .Lang "fa"}}en{{else}}fa{{end}}">{{.LocaleLabel}}</a>
-      {{if .Account.ID}}<form method="post" action="{{.Prefix}}/logout"><button class="secondary compact" type="submit">{{tr $.Lang "Sign out"}}</button></form>
-      {{else if not .Admin}}<a class="secondary compact player-nav" href="/player">{{template "icon" "user-round"}}<span>{{tr $.Lang "Player dashboard"}}</span></a>{{end}}
+      {{if not .Admin}}<a class="secondary compact player-nav" href="/player" aria-label="{{tr $.Lang "Player dashboard"}}">{{template "icon" "user-round"}}<span class="player-nav-label">{{tr $.Lang "Player dashboard"}}</span></a>{{end}}
+      {{if .Account.ID}}<form class="header-signout" method="post" action="{{.Prefix}}/logout"><button class="secondary compact" type="submit">{{tr $.Lang "Sign out"}}</button></form>{{end}}
       {{if and .Admin (not .Account.ID)}}<a class="secondary compact" target="_blank" rel="noopener noreferrer" href="{{.PublicURL}}">{{tr $.Lang "Public hub"}}</a>{{end}}
       {{if or (not .Admin) (and .Account.ID (not .Account.MustChange))}}
       <details class="mobile-menu">
         <summary class="secondary compact" aria-label="{{tr .Lang "Open navigation"}}">{{template "icon" "menu"}} {{if .Section}}{{tr .Lang .Section}}{{else}}{{tr $.Lang "Menu"}}{{end}}</summary>
         <nav aria-label="{{if .Admin}}{{tr .Lang "Administration"}}{{else}}{{tr .Lang "Main navigation"}}{{end}}" class="nav mobile-nav">
           {{template "navigation-links" .}}
-          {{if not .Admin}}<a href="/player">{{template "icon" "user-round"}}{{tr $.Lang "Player dashboard"}}</a>{{end}}
+          {{if not .Admin}}<a href="/player">{{template "icon" "user-round"}}{{tr $.Lang "Player dashboard"}}</a>
+          {{if .Account.ID}}<form class="mobile-signout" method="post" action="/logout"><button class="secondary compact" type="submit">{{tr $.Lang "Sign out"}}</button></form>{{end}}{{end}}
         </nav>
       </details>
       {{end}}
@@ -46,7 +48,7 @@
   {{if and .Problem (ne .View "match-draft")}}<p class="notice problem" role="alert">{{tr .Lang .Problem}}</p>{{end}}
   {{if eq .View "home"}}{{template "home" .}}
   {{else}}
-    {{if ne .View "civshop"}}<div class="page-head"><h1>{{tr .Lang .Title}}</h1>{{if and .Account.ID (or (eq .View "player") (eq .View "admin-home"))}}<a href="{{.Prefix}}/password">{{tr $.Lang "Change password"}}</a>{{end}}</div>{{end}}
+    {{if and (ne .View "civshop") (ne .View "player")}}<div class="page-head"><h1>{{tr .Lang .Title}}</h1>{{if and .Account.ID (eq .View "admin-home")}}<a href="{{.Prefix}}/password">{{tr $.Lang "Change password"}}</a>{{end}}</div>{{end}}
     {{if eq .View "tournament-hub"}}{{template "tournament-hub" .}}
     {{else if eq .View "player-ranks"}}{{template "player-ranks" .}}
     {{else if eq .View "player-record"}}{{template "player-record" .}}
@@ -57,7 +59,7 @@
     {{else if eq .View "register"}}{{template "register" .}}
     {{else if eq .View "elo"}}{{template "elo" .}}
     {{else if eq .View "civshop"}}{{template "civshop" .}}
-    {{else if eq .View "player"}}{{template "player-matches" .}}
+    {{else if eq .View "player"}}{{template "player-dashboard" .}}
     {{else if eq .View "admin-matches"}}{{template "match-filters" .}}{{template "editable-matches" .}}
     {{else if eq .View "login"}}{{template "login" .}}
     {{else if eq .View "password"}}{{template "password" .}}
@@ -113,11 +115,6 @@
 </section>{{end}}
 
 {{define "player-matches"}}
-{{if not .ShowArchive}}{{template "player-budget-lineup" .}}{{end}}
-<nav class="player-match-tabs hub-tabs" aria-label="{{tr .Lang "Your matches"}}">
-  <a href="/player"{{if not .ShowArchive}} aria-current="page"{{end}}>{{tr .Lang "Current matches"}} <bdi>{{.ActiveMatches}}</bdi></a>
-  <a href="/player?view=archive"{{if .ShowArchive}} aria-current="page"{{end}}>{{tr .Lang "Match archive"}} <bdi>{{.ArchiveMatches}}</bdi></a>
-</nav>
 {{template "editable-matches" .}}
 {{if and .ShowArchive (gt .ArchivePages 1)}}
 <nav class="actions player-match-pages" aria-label="{{tr .Lang "Archive pages"}}">
@@ -207,6 +204,7 @@
   {{if and $.Admin .CanReport}}<form action="{{$.Prefix}}/match/{{.ID}}" method="post" class="actions">
     {{if $.MatchEvent}}<input type="hidden" name="event" value="{{$.MatchEvent}}">{{end}}
     {{if .CanReset}}<button class="secondary compact" name="action" value="reset" data-confirm="{{tr $.Lang "Reopen this result?"}}">{{tr $.Lang "Reopen"}}</button>{{end}}
+    <button class="secondary compact" name="action" value="reset_match" data-confirm="{{tr $.Lang "Clear this match's result and draft so it can be played again?"}}">{{tr $.Lang "Reset match and draft"}}</button>
     <button class="secondary compact" name="action" value="unplayed" data-confirm="{{tr $.Lang "Mark this match unplayed?"}}">{{tr $.Lang "Mark unplayed"}}</button>
   </form>{{end}}
 </article>

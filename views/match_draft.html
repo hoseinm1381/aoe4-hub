@@ -1,4 +1,5 @@
 {{define "match-draft"}}
+{{if .Dorham.Prompt}}{{template "player-dorham-prompt" .}}{{end}}
 {{if .MatchDraft.CanCreate}}
 <section class="feature-banner match-draft-intro">
   <div><h2>{{tr $.Lang "Persian League 3 map pool"}}</h2>
@@ -68,6 +69,20 @@
     </button>{{end}}
   {{if .CanBan}}</form>{{else}}</div>{{end}}
   {{end}}
+  {{if .CanReset}}
+  <form method="post" action="{{.URL}}" class="draft-reset-options">
+    <input type="hidden" name="revision" value="{{.Revision}}">
+    {{if .ResetName}}
+      <p role="status"><strong><bdi>{{.ResetName}}</bdi></strong> · {{tr $.Lang "Draft reset requested"}}</p>
+      <div class="actions">
+        {{if not .OwnReset}}<button name="action" value="approve_reset" class="secondary compact" data-confirm="{{tr $.Lang "Clear all bans and picks in this draft?"}}">{{tr $.Lang "Approve draft reset"}}</button>{{end}}
+        <button name="action" value="cancel_reset" class="secondary compact">{{if .OwnReset}}{{tr $.Lang "Cancel request"}}{{else}}{{tr $.Lang "Decline reset"}}{{end}}</button>
+      </div>
+    {{else}}
+      <button name="action" value="request_reset" class="secondary compact">{{tr $.Lang "Request draft reset"}}</button>
+      <small>{{tr $.Lang "Both players must agree."}}</small>
+    {{end}}
+  </form>{{end}}
 </section>
 {{if and .Map (or (not .Outcome) .Reveal)}}
 <section class="panel">

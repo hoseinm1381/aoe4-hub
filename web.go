@@ -124,6 +124,8 @@ type page struct {
 	MapCatalog                                                        []mapRecord
 	RegistrationScope, LineupQuery, MatchEvent                        string
 	LineupHistory                                                     bool
+	Dashboard                                                         playerDashboard
+	Dorham                                                            dorhamProfile
 }
 
 func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
@@ -266,6 +268,7 @@ func (a *app) routes() http.Handler {
 	public.HandleFunc("POST /player/match/{id}/draft", a.matchDraft)
 	public.HandleFunc("GET /match/{id}/draft", a.observeMatchDraft)
 	public.HandleFunc("POST /player/match/{id}", a.playerMatch)
+	public.HandleFunc("POST /player/profile", a.saveDorhamProfile)
 	public.HandleFunc("POST /telegram", a.telegram)
 	admin.HandleFunc("GET /{$}", a.requireAdmin(a.adminHome))
 	admin.HandleFunc("GET /matches", a.requireAdmin(a.adminMatches))

@@ -195,7 +195,7 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 			detail = m.Proposal
 			err = settle(tx, m, report)
 		}
-	case "reset", "unplayed":
+	case "reset", "reset_match", "unplayed":
 		if !admin {
 			return errors.New("an administrator must resolve this match")
 		}
@@ -214,6 +214,16 @@ func saveResult(db *sql.DB, who account, matchID, action string, report resultRe
 			if err := reverseSettlement(tx, m); err != nil {
 				return err
 			}
+		}
+		if action == "reset_match" {
+			// Delete the room in the same transaction so reopening never reserves
+			// obsolete draft picks or leaves half of the reset committed.
+			if err := deleteOfficialDraft(tx, m.ID); err != nil {
+				return err
+			}
+			detail = jsonText(m.result())
+		} else if err := clearDraftReset(tx, m.ID); err != nil {
+			return err
 		}
 		status, winner := "pending", ""
 		if action == "unplayed" {
@@ -445,10 +455,12 @@ func reverseSettlement(tx *sql.Tx, m matchState) error {
 	}
 	if m.Next != "" {
 		var status string
-		if err := tx.QueryRow("SELECT status FROM matches WHERE id=?", m.Next).Scan(&status); err != nil {
+		var used bool
+		if err := tx.QueryRow(`SELECT status, EXISTS(SELECT 1 FROM prediction_polls WHERE match_id=?1)
+			OR EXISTS(SELECT 1 FROM draft_rooms WHERE match_id=?1) FROM matches WHERE id=?1`, m.Next).Scan(&status, &used); err != nil {
 			return err
 		}
-		if status != "pending" {
+		if status != "pending" || used {
 			return errors.New("resolve the downstream match before reopening this result")
 		}
 		if err := placeAdvance(tx, m, "", 0); err != nil {

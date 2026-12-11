@@ -71,6 +71,10 @@
 
 {{define "player-record"}}
 <p><a href="/leaderboard">{{tr .Lang "All player records"}}</a></p>
+{{template "player-statistics" .}}
+{{end}}
+
+{{define "player-statistics"}}
 {{with .PlayerRecord}}
 <dl class="record-summary">
   <div class="panel"><dt>{{tr $.Lang "Tournament Elo"}}</dt><dd>{{.Player.Elo}}</dd></div>

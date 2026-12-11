@@ -114,8 +114,11 @@ func (a *app) adminMatch(w http.ResponseWriter, r *http.Request, who account) {
 		redirectToResult(w, r, a.adminPrefix()+"/matches", id, url.Values{"event": {eventID}}, message)
 		return
 	}
-	if err := saveResult(a.db, who, id, r.Form.Get("action"), resultFrom(r)); err != nil {
+	action := r.Form.Get("action")
+	if err := saveResult(a.db, who, id, action, resultFrom(r)); err != nil {
 		message = businessError(err)
+	} else if action == "reset_match" {
+		message = "Match reset. Draft and recorded result cleared."
 	}
 	q := url.Values{"result": {id}}
 	if eventID := r.Form.Get("event"); eventID != "" {
@@ -839,26 +842,13 @@ func (a *app) playerAction(w http.ResponseWriter, r *http.Request, who account) 
 	switch r.Form.Get("action") {
 	case "access":
 		p := a.base(r, "Player sign-in setup", "player-access", true)
-		var name, world string
-		if err := a.db.QueryRow("SELECT name,COALESCE(world_id,'') FROM players WHERE id=?", id).Scan(&name, &world); err != nil {
-			a.fail(w, r, true, err)
-			return
-		}
-		if world == "" {
-			world = name
-		}
-		p.LoginName = r.Form.Get("username")
-		if p.LoginName == "" {
-			p.LoginName = world
-		}
-		p.Password = newToken(22)
-		if err := setAccount(a.db, p.LoginName, p.Password, world, true); err != nil {
-			p.Password = ""
+		var err error
+		p.LoginName, p.Password, err = issuePlayerPIN(a.db, who, id, r.Form.Get("username"))
+		if err != nil {
 			p.Problem = businessError(err)
 			a.render(w, p, 409)
 			return
 		}
-		_, _ = a.db.Exec("INSERT INTO audit(actor,action,target) VALUES(?,'player_access_issued',?)", who.Name, id)
 		a.render(w, p, 200)
 		return
 	case "update":

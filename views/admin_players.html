@@ -24,8 +24,9 @@
     <details class="admin-subdetails">
       <summary>🔑 {{tr $.Lang "Player sign-in"}}</summary>
       <form method="post" autocomplete="off" action="{{$.Prefix}}/player/{{index . 0}}" class="fields">
-        <label>{{tr $.Lang "Username"}}<input name="username" value="{{index . 6}}" maxlength="100" placeholder="Player ID by default"></label>
-        <button name="action" value="access" class="secondary compact" data-confirm="Issue a temporary sign-in password? Existing sessions for this login will end.">{{tr $.Lang "Issue temporary password"}}</button>
+        {{if index . 6}}<p>{{tr $.Lang "Username"}} <bdi>{{index . 6}}</bdi></p>
+        {{else}}<label>{{tr $.Lang "Username"}}<input name="username" maxlength="100" placeholder="{{tr $.Lang "Player ID by default"}}"></label>{{end}}
+        <button name="action" value="access" class="secondary compact" data-confirm="{{tr $.Lang "Issue a temporary PIN and close the player's existing sessions?"}}">{{if index . 6}}{{tr $.Lang "Reset player password"}}{{else}}{{tr $.Lang "Issue temporary PIN"}}{{end}}</button>
       </form>
     </details>
   </article>
@@ -36,10 +37,10 @@
 <section class="panel form-panel admin-credential-card">
   {{if .Password}}
   <h2>🔑 {{tr $.Lang "Player sign-in"}}</h2>
-  <p>Share this temporary sign-in privately with the player. They’ll choose a new password on first use.</p>
+  <p>{{tr $.Lang "Share this PIN privately. The player must set a new password after signing in."}}</p>
   <dl class="admin-cred-list">
     <div><dt>{{tr $.Lang "Username"}}</dt><dd><code data-cred-user>{{.LoginName}}</code></dd></div>
-    <div><dt>{{tr $.Lang "Temporary password"}}</dt><dd><code data-cred-pass>{{.Password}}</code></dd></div>
+    <div><dt>{{tr $.Lang "Temporary PIN"}}</dt><dd><code data-cred-pass>{{.Password}}</code></dd></div>
   </dl>
   <div class="actions">
     <button type="button" class="compact" data-copy-cred>📋 Copy login details</button>

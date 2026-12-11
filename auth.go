@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"math/big"
 	"net/http"
 	"strings"
 	"time"
@@ -75,6 +77,54 @@ func setAccount(db *sql.DB, username, password, player string, force bool) error
 		return err
 	}
 	return tx.Commit()
+}
+
+func issuePlayerPIN(db *sql.DB, who account, playerID, requestedUsername string) (string, string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(10000))
+	if err != nil {
+		return "", "", err
+	}
+	pin := fmt.Sprintf("%04d", n.Int64())
+	hash := saltedPassword(pin, newToken(18))
+	tx, err := db.Begin()
+	if err != nil {
+		return "", "", err
+	}
+	defer tx.Rollback()
+	var username string
+	err = tx.QueryRow("SELECT username FROM accounts WHERE player_id=? AND role='player'", playerID).Scan(&username)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		var suggested string
+		if err := tx.QueryRow("SELECT coalesce(nullif(world_id,''),name) FROM players WHERE id=?", playerID).Scan(&suggested); err != nil {
+			return "", "", err
+		}
+		username = strings.TrimSpace(requestedUsername)
+		if username == "" {
+			username = suggested
+		}
+		if len(username) < 2 || len(username) > 100 {
+			return "", "", errors.New("Choose a username between 2 and 100 characters.")
+		}
+		_, err = tx.Exec(`INSERT INTO accounts(username,password_hash,role,player_id,must_change,legacy_pin)
+			VALUES(?,?,'player',?,1,1)`, username, hash, playerID)
+	case err == nil:
+		_, err = tx.Exec(`UPDATE accounts SET password_hash=?,must_change=1,legacy_pin=1 WHERE player_id=? AND role='player'`,
+			hash, playerID)
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := tx.Exec("DELETE FROM sessions WHERE account_id=(SELECT id FROM accounts WHERE player_id=?)", playerID); err != nil {
+		return "", "", err
+	}
+	if err := audit(tx, who.Name, "player_pin_issued", playerID, ""); err != nil {
+		return "", "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", "", err
+	}
+	return username, pin, nil
 }
 
 func tokenHash(token string) []byte {

@@ -123,6 +123,13 @@ func TestBudgetDraftTracksInventoryAcrossMatches(t *testing.T) {
 	if err := saveResult(db, admin, "first", "reset", resultReport{}); err == nil {
 		t.Fatal("reopening restored a draft reservation for a copy already used in another match")
 	}
+	if err := saveResult(db, admin, "first", "reset_match", resultReport{}); err != nil {
+		t.Fatal("administrator could not clear the result and its draft together", err)
+	}
+	assertInt(t, db, 1, "SELECT count(*) FROM matches WHERE id='first' AND status='pending' AND winner='' AND civ1='' AND civ2=''")
+	assertInt(t, db, 0, "SELECT count(*) FROM draft_rooms WHERE match_id='first'")
+	assertInt(t, db, 1, "SELECT count(*) FROM draft_moves WHERE phase='civ' AND choice='English'")
+	assertInt(t, db, 0, "SELECT sum(matches_played) FROM players")
 }
 
 func roomHasBan(r draftRoom, name string) bool {
@@ -132,6 +139,49 @@ func roomHasBan(r draftRoom, name string) bool {
 		}
 	}
 	return false
+}
+
+func TestOfficialDraftResetRequiresTheOtherCaptain(t *testing.T) {
+	db := testDatabase(t)
+	if _, err := db.Exec(`INSERT INTO players(id,name,name_key) VALUES (1,'One','one'),(2,'Two','two'),(3,'Three','three');
+		INSERT INTO tournaments(id,name,kind,status) VALUES('budget','Budget Tournament','league','active');
+		INSERT INTO settings VALUES('budget_draft:budget','hekyr');
+		INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id)
+		VALUES('first','budget','League A','BO1','One','Two',1,2);`); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{db: db}
+	move := func(actor int64, action, choice, revision string) error {
+		return a.updateDraftRoom("first", "", actor, nil, action, choice, revision, "")
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(move(1, "ban", "Dry Arabia", ":0"))
+	one, err := loadDraftRoom(db, "first", "")
+	must(err)
+	must(move(1, "request_reset", "", one.revision()))
+	assertInt(t, db, 1, "SELECT count(*) FROM draft_moves WHERE phase='ban'")
+	if move(1, "approve_reset", "", one.revision()) == nil || move(3, "approve_reset", "", one.revision()) == nil {
+		t.Fatal("a requester or outsider approved their own reset")
+	}
+	must(move(2, "ban", "Gorge", one.revision()))
+	if move(2, "approve_reset", "", one.revision()) == nil {
+		t.Fatal("a vote issued before the board changed reset it")
+	}
+	two, err := loadDraftRoom(db, "first", "")
+	must(err)
+	if two.ResetBy != 0 {
+		t.Fatal("the latest draft move did not cancel the old vote")
+	}
+	must(move(1, "request_reset", "", two.revision()))
+	must(move(2, "approve_reset", "", two.revision()))
+	assertInt(t, db, 0, "SELECT count(*) FROM draft_rooms")
+	assertInt(t, db, 0, "SELECT count(*) FROM draft_moves")
+	assertInt(t, db, 1, "SELECT count(*) FROM matches WHERE id='first' AND status='pending'")
 }
 
 func TestPracticeRoomUsesSeparateCaptainSeats(t *testing.T) {

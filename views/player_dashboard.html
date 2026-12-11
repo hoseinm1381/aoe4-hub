@@ -1,0 +1,143 @@
+{{define "player-dashboard"}}
+{{if eq .Dashboard.Section "overview"}}
+<header class="player-banner">
+  <div class="player-banner-inner">
+    <div><p>{{tr .Lang "Player dashboard"}}</p><h1><bdi>{{.PlayerRecord.Player.Name}}</bdi></h1>
+      <a href="/players/{{.PlayerRecord.Player.ID}}">{{tr .Lang "Public profile"}}</a>
+    </div>
+    {{if .PlayerRecord.Civilizations}}{{with index .PlayerRecord.Civilizations 0}}
+    <figure class="player-emblem"><img src="{{.Flag}}" width="88" height="62" alt="">
+      <figcaption><small>{{tr $.Lang "Most played civilization"}}</small><strong><bdi>{{tr $.Lang .Name}}</bdi></strong></figcaption>
+    </figure>{{end}}{{end}}
+  </div>
+  <dl class="player-ledger">
+    <div><dt>{{tr .Lang "Tournament Elo"}}</dt><dd><bdi>{{.PlayerRecord.Player.Elo}}</bdi></dd></div>
+    <div><dt>{{tr .Lang "Wins / losses"}}</dt><dd><bdi>{{.PlayerRecord.Wins}} / {{.PlayerRecord.Losses}}</bdi></dd></div>
+    <div><dt>{{tr .Lang "Recorded win rate"}}</dt><dd><bdi>{{if or .PlayerRecord.Wins .PlayerRecord.Losses}}{{percent .PlayerRecord.WinRate}}{{else}}—{{end}}</bdi></dd></div>
+    <div><dt>{{tr .Lang "Titles"}}</dt><dd><bdi>{{.PlayerRecord.Player.Titles}}</bdi></dd></div>
+  </dl>
+</header>
+{{else}}
+<header class="player-section-heading"><div><p><a href="/player">{{tr .Lang "Player dashboard"}}</a> <span aria-hidden="true">/</span> <bdi>{{.PlayerRecord.Player.Name}}</bdi></p>
+  <h1>{{if eq .Dashboard.Section "matches"}}{{tr .Lang "My matches"}}{{else if .ShowArchive}}{{tr .Lang "Match archive"}}{{else if eq .Dashboard.Section "stats"}}{{tr .Lang "My stats"}}{{else if eq .Dashboard.Section "profile"}}{{tr .Lang "My account"}}{{else}}{{tr .Lang "My lineups"}}{{end}}</h1></div>
+</header>
+{{end}}
+<nav class="player-dashboard-nav" aria-label="{{tr .Lang "Player dashboard"}}">
+  <a href="/player"{{if eq .Dashboard.Section "overview"}} aria-current="page"{{end}}>{{template "icon" "gamepad-2"}} <span>{{tr .Lang "Overview"}}</span></a>
+  <a href="/player?view=matches"{{if eq .Dashboard.Section "matches"}} aria-current="page"{{end}}>{{template "icon" "swords"}} <span>{{tr .Lang "Matches"}}</span>{{if .ActiveMatches}}<bdi>{{.ActiveMatches}}</bdi>{{end}}</a>
+  <a href="/player?view=archive"{{if .ShowArchive}} aria-current="page"{{end}}>{{template "icon" "archive"}} <span>{{tr .Lang "History"}}</span>{{if .ArchiveMatches}}<bdi>{{.ArchiveMatches}}</bdi>{{end}}</a>
+  <a href="/player?view=stats"{{if eq .Dashboard.Section "stats"}} aria-current="page"{{end}}>{{template "icon" "chart-no-axes-column"}} <span>{{tr .Lang "My stats"}}</span></a>
+  <a href="/player?view=lineups"{{if eq .Dashboard.Section "lineups"}} aria-current="page"{{end}}>{{template "icon" "shield"}} <span>{{tr .Lang "My lineups"}}</span></a>
+</nav>
+{{if or (eq .Dashboard.Section "matches") .ShowArchive}}
+  {{if and (not .ShowArchive) .ActiveMatches}}<p class="player-match-tally"><bdi>{{.Dashboard.Unfinished}}</bdi> {{tr .Lang "Open matches"}} · <bdi>{{.Dashboard.Finished}}</bdi> {{tr .Lang "Finished matches"}}</p>{{end}}
+  {{template "player-matches" .}}
+{{else if eq .Dashboard.Section "stats"}}
+  {{template "player-statistics" .}}
+  {{with .PlayerRecord.Maps}}<section class="panel"><h2>{{tr $.Lang "My map stats"}}</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="{{tr $.Lang "My map stats"}}"><table>
+      <thead><tr><th scope="col">{{tr $.Lang "Map"}}</th><th scope="col">{{tr $.Lang "Matches"}}</th><th scope="col">{{tr $.Lang "Wins"}}</th><th scope="col">{{tr $.Lang "Win rate"}}</th></tr></thead>
+      <tbody>{{range .}}<tr><th scope="row"><bdi>{{.Name}}</bdi></th><td>{{.Recorded}}</td><td>{{.Wins}}</td><td><bdi>{{percent .WinRate}}</bdi></td></tr>{{end}}</tbody>
+    </table></div></section>{{end}}
+{{else if eq .Dashboard.Section "lineups"}}
+  {{template "player-lineups" .}}
+{{else if eq .Dashboard.Section "profile"}}
+  {{template "player-dorham-settings" .}}
+{{else}}
+  {{if .Dorham.Prompt}}{{template "player-dorham-prompt" .}}{{end}}
+  {{template "player-overview" .}}
+{{end}}
+{{end}}
+
+{{define "player-overview"}}
+<div class="player-overview-grid">
+  <div class="player-overview-main">
+  <section class="panel player-actions-panel">
+    <header class="player-panel-head"><h2>{{tr .Lang "Upcoming matches"}}</h2>{{if .ActiveMatches}}<a href="/player?view=matches">{{tr .Lang "All my matches"}}</a>{{end}}</header>
+    {{if .Matches}}<ul class="plain-list player-next-matches">{{range .Matches}}
+      <li><div class="player-fixture-title">
+          <strong><bdi>{{if eq $.Account.Player .First}}{{if .Player2}}{{.Player2}}{{else}}{{tr $.Lang "Opponent to be decided"}}{{end}}{{else if .Player1}}{{.Player1}}{{else}}{{tr $.Lang "Opponent to be decided"}}{{end}}</bdi></strong>
+          <small><bdi>{{.EventName}}</bdi>{{if .Round}} · {{tr $.Lang "Round"}} {{.Round}}{{end}} · <bdi>{{.Format}}</bdi></small>
+        </div>
+        <span class="player-fixture-status" data-status="{{.Status}}">{{tr $.Lang .DisplayStatus}}</span>
+        {{if .CanReview}}<a class="button compact" href="/player?view=matches&amp;result={{.ID}}#match-{{.ID}}">{{tr $.Lang "Review result"}}</a>
+        {{else if and .BudgetDraft (not .DraftReady) .CanReport}}<a class="button compact" href="/player/match/{{.ID}}/draft">{{tr $.Lang "Open match draft"}}</a>
+        {{else}}<a class="secondary compact" href="/player?view=matches&amp;result={{.ID}}#match-{{.ID}}">{{if and .CanReport (not .Reports)}}{{tr $.Lang "Report result"}}{{else}}{{tr $.Lang "View match"}}{{end}}</a>{{end}}
+      </li>
+    {{end}}</ul>{{else}}<p class="muted">{{tr .Lang "No upcoming matches."}}</p>{{end}}
+  </section>
+  {{if .PlayerRecord.Recent}}<section class="panel player-actions-panel">
+    <header class="player-panel-head"><h2>{{tr .Lang "Recent results"}}</h2><a href="/player?view=stats">{{tr .Lang "My stats"}}</a></header>
+    <ul class="plain-list player-recent-results">{{range .PlayerRecord.Recent}}
+      <li><div class="player-fixture-title"><strong><bdi>{{.Opponent}}</bdi></strong><small><bdi>{{.Event}}</bdi>{{if .Map}} · <bdi>{{.Map}}</bdi>{{end}}</small></div>
+        {{if or .Score .Against}}<bdi class="player-recent-score">{{.Score}}–{{.Against}}</bdi>{{end}}
+        <span class="player-fixture-status" data-status="{{if .Won}}win{{else}}loss{{end}}">{{if .Won}}{{tr $.Lang "Win"}}{{else}}{{tr $.Lang "Loss"}}{{end}}</span>
+      </li>
+    {{end}}</ul>
+  </section>{{end}}
+  </div>
+  <aside class="panel player-side-panel">
+    <h2>{{tr .Lang "My tournaments"}}</h2>
+    {{if .Dashboard.Tournaments}}<ul class="plain-list player-event-links">{{range .Dashboard.Tournaments}}
+      <li><a href="/tournament/{{.ID}}"><bdi>{{.Name}}</bdi></a><span class="status">{{tr $.Lang "Active"}}</span></li>
+    {{end}}</ul>{{end}}
+    {{if .RegistrationOpen}}
+      <div class="player-signup">
+        <small>{{tr .Lang "Registration open"}}</small><strong><bdi>{{.Event.Name}}</bdi></strong>
+        <a href="/register">{{if eq .SignupStatus "approved"}}{{tr .Lang "Registration approved"}}{{else if eq .SignupStatus "pending"}}{{tr .Lang "Registration under review"}}{{else if .SignupStatus}}{{tr .Lang "View registration"}}{{else}}{{tr .Lang "Register for the next event"}}{{end}}</a>
+      </div>
+    {{else if not .Dashboard.Tournaments}}<p class="muted">{{tr .Lang "No active tournaments on your roster."}}</p><a href="/tournaments">{{tr .Lang "View tournaments"}}</a>{{end}}
+    <nav class="player-tools" aria-label="{{tr .Lang "Player tools and settings"}}">
+      <a href="/draft">{{template "icon" "swords"}} {{tr .Lang "Practice draft"}}</a>
+      <a href="/civ-shop">{{template "icon" "shield"}} {{tr .Lang "Civ Shop"}}</a>
+      <a href="/player?view=profile">{{template "icon" "user-round"}} {{tr .Lang "My account"}}</a>
+      <a href="/password">{{template "icon" "settings"}} {{tr .Lang "Change password"}}</a>
+    </nav>
+  </aside>
+</div>
+{{end}}
+
+{{define "player-dorham-prompt"}}
+<section class="panel player-dorham-prompt">
+  <div><h2>{{tr .Lang "Your Dorham ID"}}</h2>
+    <p class="muted">{{tr .Lang "Optional. You can add or change it later in My account."}}</p></div>
+  <form method="post" action="/player/profile" class="inline-fields">
+    <input type="hidden" name="prompt" value="1">
+    {{if .Dorham.Return}}<input type="hidden" name="next" value="{{.Dorham.Return}}">{{end}}
+    <input type="text" name="dorham_id" aria-label="{{tr .Lang "Dorham ID or @username"}}" placeholder="{{tr .Lang "Dorham ID or @username"}}" maxlength="40" autocapitalize="off" spellcheck="false" dir="ltr">
+    <button class="compact" name="action" value="save">{{tr .Lang "Save Dorham ID"}}</button>
+    <button class="secondary compact" name="action" value="skip">{{tr .Lang "Skip for now"}}</button>
+  </form>
+</section>
+{{end}}
+
+{{define "player-dorham-settings"}}
+<section class="panel form-panel">
+  <h2>{{tr .Lang "Your Dorham ID"}}</h2>
+  <p class="muted">{{tr .Lang "Enter your account ID or @username from Dorham. This is optional."}}</p>
+  <form method="post" action="/player/profile" class="fields">
+    <label>{{tr .Lang "Dorham ID or @username"}}<input name="dorham_id" value="{{.Dorham.ID}}" maxlength="40" autocapitalize="off" spellcheck="false" dir="ltr"></label>
+    <div class="actions">
+      <button class="compact" name="action" value="save">{{tr .Lang "Save Dorham ID"}}</button>
+      {{if .Dorham.ID}}<button class="secondary compact" name="action" value="clear">{{tr .Lang "Remove Dorham ID"}}</button>{{end}}
+    </div>
+  </form>
+  <p><a href="/password">{{tr .Lang "Change password"}}</a></p>
+</section>
+{{end}}
+
+{{define "player-lineups"}}
+{{template "player-budget-lineup" .}}
+<section class="panel">
+  <header class="player-panel-head"><h2>{{tr .Lang "Saved lineups"}}</h2><a href="/civ-shop">{{tr .Lang "Civ Shop"}}</a></header>
+  {{if .Dashboard.SavedLineups}}<ul class="plain-list player-saved-lineups">{{range .Dashboard.SavedLineups}}
+    <li><div><h3><bdi>{{tr $.Lang .Event}}</bdi></h3>{{if .Created}}<small><bdi>{{.Created}}</bdi></small>{{end}}</div>
+      <p><bdi>{{.Picks}}</bdi></p><small>{{tr $.Lang .Seed}}{{if .Budget}} · <bdi>{{.Spent}} / {{.Budget}}</bdi> {{tr $.Lang "coins"}}{{end}}</small></li>
+  {{end}}</ul>
+  {{if or .Dashboard.LineupNext .Dashboard.LineupPrevious}}<nav class="actions player-match-pages" aria-label="{{tr .Lang "Saved lineups"}}">
+    {{if .Dashboard.LineupPrevious}}<a class="secondary compact" href="/player?view=lineups&amp;page={{.Dashboard.LineupPrevious}}">{{tr .Lang "Previous page"}}</a>{{end}}
+    {{if .Dashboard.LineupNext}}<a class="secondary compact" href="/player?view=lineups&amp;page={{.Dashboard.LineupNext}}">{{tr .Lang "Next page"}}</a>{{end}}
+  </nav>{{end}}
+  {{else}}<p class="muted">{{tr .Lang "You don't have any saved lineups yet."}}</p>{{end}}
+</section>
+{{end}}

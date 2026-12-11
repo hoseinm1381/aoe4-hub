@@ -277,38 +277,13 @@ func showReport(player string, report resultReport) shownReport {
 	return shownReport{player, fmt.Sprintf("%d–%d", report.Score1, report.Score2), report}
 }
 
-func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
-	p := a.base(r, "Player dashboard", "player", false)
-	if p.Account.ID == 0 {
-		http.Redirect(w, r, "/login", 303)
-		return
-	}
-	if p.Account.MustChange {
-		http.Redirect(w, r, "/password", 303)
-		return
-	}
-	p.ShowArchive = r.URL.Query().Get("view") == "archive"
-	p.ResultFocus = r.URL.Query().Get("result")
-	if !p.ShowArchive {
-		var err error
-		p.PlayerLineup, err = a.playerLineup(p.Account.Player)
-		if err != nil {
-			a.fail(w, r, false, err)
-			return
-		}
-	}
-	matches, err := a.dashboardMatches(&p, r.URL.Query().Get("page"))
-	if err != nil {
-		a.fail(w, r, false, err)
-		return
-	}
+func (a *app) loadFixtureCards(p *page, matches []matchState) error {
 	for _, m := range matches {
 		view := presentMatch(m, p.Account)
 		if err := a.matchDraftStatus(&view); err != nil {
-			a.fail(w, r, false, err)
-			return
+			return err
 		}
-		if !p.ShowArchive && m.EventStatus == "active" && !m.finished() && m.participant(p.Account.Player) {
+		if p.Dashboard.Section == "matches" && m.EventStatus == "active" && !m.finished() && m.participant(p.Account.Player) {
 			opponent := m.First
 			if opponent == p.Account.Player {
 				opponent = m.Second
@@ -322,29 +297,31 @@ func (a *app) playerPage(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Matches = append(p.Matches, view)
 	}
-	if !p.ShowArchive {
-		if err = a.catalogs(&p); err != nil {
-			a.fail(w, r, false, err)
-			return
-		}
-	}
-	a.render(w, p, 200)
+	return nil
+}
+
+const playerFixtureScope = " WHERE (m.player1_id=? OR m.player2_id=?) AND COALESCE(t.status,'') NOT IN ('draft','registration')"
+const playerActiveFixtures = "COALESCE(t.status,'')='active'"
+
+func (a *app) dashboardMatchCounts(p *page) error {
+	player := p.Account.Player
+	total := 0
+	err := a.db.QueryRow("SELECT count(*),count(CASE WHEN "+playerActiveFixtures+" THEN 1 END),"+
+		"count(CASE WHEN "+playerActiveFixtures+" AND NOT "+finishedMatchSQL+" THEN 1 END) FROM matches m "+
+		"LEFT JOIN tournaments t ON t.id=m.tournament_id"+playerFixtureScope, player, player).Scan(&total, &p.ActiveMatches, &p.Dashboard.Unfinished)
+	p.ArchiveMatches = total - p.ActiveMatches
+	p.Dashboard.Finished = p.ActiveMatches - p.Dashboard.Unfinished
+	return err
 }
 
 func (a *app) dashboardMatches(p *page, pageNumber string) ([]matchState, error) {
-	const scope = " WHERE (m.player1_id=? OR m.player2_id=?) AND COALESCE(t.status,'') NOT IN ('draft','registration')"
-	const active = "COALESCE(t.status,'')='active'"
 	const pageSize = 20
 	player := p.Account.Player
-	total := 0
-	err := a.db.QueryRow("SELECT count(*),count(CASE WHEN "+active+" THEN 1 END) FROM matches m "+
-		"LEFT JOIN tournaments t ON t.id=m.tournament_id"+scope, player, player).Scan(&total, &p.ActiveMatches)
-	if err != nil {
+	if err := a.dashboardMatchCounts(p); err != nil {
 		return nil, err
 	}
-	p.ArchiveMatches = total - p.ActiveMatches
 	if !p.ShowArchive {
-		return queryMatches(a.db, scope+" AND "+active+" ORDER BY "+finishedMatchSQL+",(m.id=?) DESC,t.name,m.round_no,m.rowid", player, player, p.ResultFocus)
+		return queryMatches(a.db, playerFixtureScope+" AND "+playerActiveFixtures+" ORDER BY "+finishedMatchSQL+",(m.id=?) DESC,t.name,m.round_no,m.rowid", player, player, p.ResultFocus)
 	}
 	p.ArchivePages = max(1, (p.ArchiveMatches+pageSize-1)/pageSize)
 	current, _ := strconv.Atoi(pageNumber)
@@ -356,7 +333,7 @@ func (a *app) dashboardMatches(p *page, pageNumber string) ([]matchState, error)
 		p.ArchiveNext = p.ArchivePage + 1
 	}
 	const ordered = " ORDER BY COALESCE(NULLIF(m.settled_at,''),NULLIF(t.ends,''),t.starts,'') DESC,m.rowid DESC LIMIT ? OFFSET ?"
-	return queryMatches(a.db, scope+" AND NOT ("+active+")"+ordered, player, player, pageSize, (p.ArchivePage-1)*pageSize)
+	return queryMatches(a.db, playerFixtureScope+" AND NOT ("+playerActiveFixtures+")"+ordered, player, player, pageSize, (p.ArchivePage-1)*pageSize)
 }
 
 func resultFrom(r *http.Request) resultReport {

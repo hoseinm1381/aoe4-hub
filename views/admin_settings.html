@@ -11,6 +11,7 @@
   </select></label>
   <label>{{tr $.Lang "Player, stage or match ID"}}<input type="search" name="q" value="{{.Query}}"></label>
   <button type="submit" class="secondary">{{template "icon" "search"}} {{tr $.Lang "Filter matches"}}</button>
+  <a class="secondary compact" href="{{joinURL .PublicURL "/draft"}}" target="_blank" rel="noopener noreferrer">{{tr .Lang "Practice draft"}}</a>
   {{if .MatchEvent}}<a class="secondary compact" href="{{.Prefix}}/tournaments?event={{.MatchEvent}}#manage-event">{{tr .Lang "Manage tournament"}}</a>{{end}}
 </form>
 {{end}}
