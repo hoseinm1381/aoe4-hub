@@ -177,7 +177,7 @@ func TestOfficialDraftResetRequiresTheOtherCaptain(t *testing.T) {
 		must(a.loadDraftResetNotices(httptest.NewRequest(http.MethodGet, "/player", nil), &p))
 		if player == 2 {
 			if len(p.Dashboard.DraftResets) != 1 || p.Dashboard.DraftResets[0] != (draftResetNotice{
-				URL: "/player/match/first/draft#draft-reset", Opponent: "One", Tournament: "Budget Tournament",
+				URL: "/match/first/draft#draft-reset", Opponent: "One", Tournament: "Budget Tournament",
 			}) {
 				t.Fatalf("recipient should get the match link: %+v", p.Dashboard.DraftResets)
 			}
@@ -253,7 +253,7 @@ func TestPracticeRoomUsesSeparateCaptainSeats(t *testing.T) {
 	}
 }
 
-func TestOfficialDraftObserverRequiresLoginAndNeverSeesHiddenPick(t *testing.T) {
+func TestOfficialDraftSharesOneLinkAndHidesPrivatePicks(t *testing.T) {
 	db := testDatabase(t)
 	if _, err := db.Exec(`INSERT INTO players(id,name,name_key) VALUES (1,'First Captain','firstcaptain'),(2,'Second Captain','secondcaptain'),(3,'Observer','observer');
 		INSERT INTO tournaments(id,name,kind,status) VALUES('budget','Budget Tournament','league','active');
@@ -261,11 +261,15 @@ func TestOfficialDraftObserverRequiresLoginAndNeverSeesHiddenPick(t *testing.T) 
 		INSERT INTO matches(id,tournament_id,stage,format,player1,player2,player1_id,player2_id) VALUES
 		('first','budget','League A','BO1','First Captain','Second Captain',1,2);
 		INSERT INTO draft_rooms(id,match_id,selected_map,created_at) VALUES('room','first','Gorge',0);
-		INSERT INTO draft_moves VALUES('room','civ',1,1,1,'English');`); err != nil {
+		INSERT INTO draft_moves VALUES('room','civ',1,1,1,'English');
+        INSERT INTO civ_picks(player_id,player_name,seed,budget,spent,minimum,count,selection,created,tournament_id)
+        VALUES(2,'Second Captain','Seed A',10,10,1,1,'{"French":1}','','budget');`); err != nil {
 		t.Fatal(err)
 	}
-	if err := setAccount(db, "Observer", "synthetic-password", "Observer", false); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"Observer", "First Captain", "Second Captain"} {
+		if err := setAccount(db, name, "synthetic-password", name, false); err != nil {
+			t.Fatal(err)
+		}
 	}
 	a, err := newApp(db, "", "")
 	if err != nil {
@@ -275,8 +279,14 @@ func TestOfficialDraftObserverRequiresLoginAndNeverSeesHiddenPick(t *testing.T) 
 	const watch = "/match/first/draft"
 	unauth := httptest.NewRecorder()
 	h.ServeHTTP(unauth, httptest.NewRequest(http.MethodGet, watch, nil))
-	if unauth.Code != http.StatusSeeOther || unauth.Header().Get("Location") != "/login?next=%2Fmatch%2Ffirst%2Fdraft" {
-		t.Fatal("an anonymous observer must sign in and return to the requested draft")
+	if unauth.Code != http.StatusOK || !strings.Contains(unauth.Body.String(), "Observer · read only") ||
+		!strings.Contains(unauth.Body.String(), "/login?next=%2Fmatch%2Ffirst%2Fdraft") || strings.Contains(unauth.Body.String(), "English") {
+		t.Fatal("an anonymous observer should see the board and sign-in link without seeing the private pick")
+	}
+	legacy := httptest.NewRecorder()
+	h.ServeHTTP(legacy, httptest.NewRequest(http.MethodGet, "/player/match/first/draft?lang=fa", nil))
+	if legacy.Code != http.StatusSeeOther || legacy.Header().Get("Location") != watch+"?lang=fa" {
+		t.Fatal("the legacy player link should redirect to the shared link")
 	}
 	signin := requestForm(h, "/login", url.Values{"user": {"Observer"}, "password": {"synthetic-password"}, "next": {watch}}, nil)
 	if signin.Code != http.StatusSeeOther || signin.Header().Get("Location") != watch {
@@ -302,12 +312,36 @@ func TestOfficialDraftObserverRequiresLoginAndNeverSeesHiddenPick(t *testing.T) 
 	if etag == "" || fragment(etag).Code != http.StatusNotModified {
 		t.Fatal("unchanged fragments should not replace the board")
 	}
-	tamper := requestForm(h, "/player/match/first/draft?live=1", url.Values{"action": {"pick"}, "choice": {"English"}}, cookie)
-	if tamper.Code != http.StatusForbidden {
-		t.Fatal("an observer submitted a captain action")
+	somePick := url.Values{"action": {"pick"}, "room": {"room"}, "choice": {"French"}}
+	for _, viewer := range []*http.Cookie{nil, cookie} {
+		if response := requestForm(h, watch, somePick, viewer); response.Code != http.StatusForbidden {
+			t.Fatal("a viewer submitted a captain action")
+		}
 	}
-	if _, err := db.Exec("INSERT INTO draft_moves VALUES('room','civ',2,2,2,'French')"); err != nil {
-		t.Fatal(err)
+	captainCookie := func(name string) *http.Cookie {
+		t.Helper()
+		signed := requestForm(h, "/login", url.Values{"user": {name}, "password": {"synthetic-password"}, "next": {watch}}, nil)
+		if signed.Code != http.StatusSeeOther || signed.Header().Get("Location") != watch {
+			t.Fatalf("%s could not return to the shared link after signing in", name)
+		}
+		return signed.Result().Cookies()[0]
+	}
+	for _, captain := range []string{"First Captain", "Second Captain"} {
+		req := httptest.NewRequest(http.MethodGet, watch+"?live=1", nil)
+		req.AddCookie(captainCookie(captain))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `action="`+watch+`"`) ||
+			strings.Contains(rec.Body.String(), "Observer · read only") {
+			t.Fatalf("%s should be able to act from the shared URL", captain)
+		}
+		if captain == "Second Captain" && strings.Contains(rec.Body.String(), "English") {
+			t.Fatal("the other captain's pick was visible before reveal")
+		}
+	}
+	secondPick := requestForm(h, watch, somePick, captainCookie("Second Captain"))
+	if secondPick.Code != http.StatusSeeOther || secondPick.Header().Get("Location") != watch {
+		t.Fatal("the second captain could not submit their pick using the shared link")
 	}
 	last := fragment(etag)
 	if last.Code != http.StatusOK || !strings.Contains(last.Body.String(), "English") || !strings.Contains(last.Body.String(), "French") {

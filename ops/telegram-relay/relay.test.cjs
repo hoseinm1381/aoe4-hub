@@ -79,7 +79,7 @@ test('reset DMs target only a positive private chat and link to the fixed match 
   assert.equal(invoke(sign('draftResetDM',{chat:'12345',match:'fixture_2'})).ok,true);
   const payload=JSON.parse(calls.at(-1).options.payload);
   assert.equal(payload.chat_id,'12345');
-  assert.match(payload.text,/https:\/\/aoe4\.dorhamapp\.ir\/player\/match\/fixture_2\/draft#draft-reset$/);
+  assert.match(payload.text,/https:\/\/aoe4\.dorhamapp\.ir\/match\/fixture_2\/draft#draft-reset$/);
 });
 
 test('mentions the opponent in the configured group after a blocked DM', () => {
@@ -104,5 +104,5 @@ test('ready notifications use a private chat and the direct match URL', () => {
   assert.equal(calls.length,1);
   const post=JSON.parse(calls[0].options.payload);
   assert.equal(post.chat_id,'12345');
-  assert.match(post.text,/https:\/\/aoe4\.dorhamapp\.ir\/player\/match\/fixture_2\/draft$/);
+  assert.match(post.text,/https:\/\/aoe4\.dorhamapp\.ir\/match\/fixture_2\/draft$/);
 });

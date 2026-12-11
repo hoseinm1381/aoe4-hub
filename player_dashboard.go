@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"time"
 )
@@ -92,7 +91,7 @@ func (a *app) loadDraftResetNotices(r *http.Request, p *page) error {
 		if err := rows.Scan(&id, &notice.Opponent, &notice.Tournament); err != nil {
 			return err
 		}
-		notice.URL = "/player/match/" + url.PathEscape(id) + "/draft#draft-reset"
+		notice.URL = matchDraftPath(id) + "#draft-reset"
 		p.Dashboard.DraftResets = append(p.Dashboard.DraftResets, notice)
 	}
 	return rows.Err()

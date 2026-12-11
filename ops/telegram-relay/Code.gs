@@ -75,7 +75,7 @@ function dispatchRelay_(body) {
     let text;
     if (method !== 'verifyPrivateChat') {
       if (typeof payload.match !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(payload.match)) return failure('invalid_match');
-      const matchURL = 'https://aoe4.dorhamapp.ir/player/match/' + payload.match + '/draft';
+      const matchURL = 'https://aoe4.dorhamapp.ir/match/' + payload.match + '/draft';
       text = method === 'draftReadyDM'
         ? 'حریفت برای درفت آماده است. برای شروع، وارد همین مچ شو و «آماده‌ام» را بزن.\n' + matchURL
         : 'حریفت درخواست ریست درفت داده است. برای بررسی درخواست وارد مچ شو.\n' + matchURL + '#draft-reset';

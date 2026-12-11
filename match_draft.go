@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,9 +29,13 @@ var draftReturnPath = regexp.MustCompile(`^/(?:player/)?match/[A-Za-z0-9_-]{1,12
 
 func allowedDraftReturn(path string) string {
 	if draftReturnPath.MatchString(path) {
-		return path
+		return strings.TrimPrefix(path, "/player")
 	}
 	return ""
+}
+
+func matchDraftPath(id string) string {
+	return "/match/" + url.PathEscape(id) + "/draft"
 }
 
 func budgetCivilization(name string) bool { return slices.Contains(budgetCivs, name) }
@@ -52,21 +57,21 @@ type draftCard struct {
 }
 
 type matchDraftView struct {
-	URL, Invite, ParticipantURL, Revision, RoomID, Map, Stage, First, Second, CurrentName string
-	EventName, EventURL, ResultURL                                                        string
-	OpponentTelegram, OpponentDorham                                                      string
-	Deadline                                                                              int64
-	Observer, Live                                                                        bool
-	Practice, CanJoin, CanBan, CanPick, CanUndo, Waiting                                  bool
-	Reveal, Started, Official, Solo, CanCreate                                            bool
-	Turn, Side                                                                            int
-	LobbyReady, PickLocked                                                                [2]bool
-	Lobby, CanReady                                                                       bool
-	Picks                                                                                 [2]draftCard
-	Maps, Civs                                                                            []draftCard
-	Outcome                                                                               *resultReport
-	CanReset, OwnReset                                                                    bool
-	ResetName                                                                             string
+	URL, Invite, SignInURL, Revision, RoomID, Map, Stage, First, Second, CurrentName string
+	EventName, EventURL, ResultURL                                                   string
+	OpponentTelegram, OpponentDorham                                                 string
+	Deadline                                                                         int64
+	Observer, Live                                                                   bool
+	Practice, CanJoin, CanBan, CanPick, CanUndo, Waiting                             bool
+	Reveal, Started, Official, Solo, CanCreate                                       bool
+	Turn, Side                                                                       int
+	LobbyReady, PickLocked                                                           [2]bool
+	Lobby, CanReady                                                                  bool
+	Picks                                                                            [2]draftCard
+	Maps, Civs                                                                       []draftCard
+	Outcome                                                                          *resultReport
+	CanReset, OwnReset                                                               bool
+	ResetName                                                                        string
 }
 
 type pendingLineup struct {
@@ -309,26 +314,15 @@ func makeMatchDraftView(room draftRoom, side int, canMove bool, m matchState, ca
 	return v
 }
 
+func (a *app) legacyMatchDraft(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	destination := url.URL{Path: "/match/" + r.PathValue("id") + "/draft", RawQuery: r.URL.RawQuery}
+	http.Redirect(w, r, destination.String(), http.StatusSeeOther)
+}
+
 func (a *app) matchDraft(w http.ResponseWriter, r *http.Request) {
-	a.officialDraft(w, r, false)
-}
-
-func (a *app) observeMatchDraft(w http.ResponseWriter, r *http.Request) {
-	a.officialDraft(w, r, true)
-}
-
-func (a *app) officialDraft(w http.ResponseWriter, r *http.Request, observe bool) {
 	p := a.base(r, "Match draft", "match-draft", false)
 	w.Header().Set("Cache-Control", "no-store")
-	destination := allowedDraftReturn(r.URL.Path)
-	if p.Account.Player == 0 {
-		http.Redirect(w, r, "/login?next="+url.QueryEscape(destination), http.StatusSeeOther)
-		return
-	}
-	if p.Account.MustChange {
-		http.Redirect(w, r, "/password?next="+url.QueryEscape(destination), http.StatusSeeOther)
-		return
-	}
 	id := r.PathValue("id")
 	var m matchState
 	if err := m.scan(a.db.QueryRow(matchQuery+" WHERE m.id=?", id)); err != nil {
@@ -348,20 +342,18 @@ func (a *app) officialDraft(w http.ResponseWriter, r *http.Request, observe bool
 		http.NotFound(w, r)
 		return
 	}
-	if !observe && !m.participant(p.Account.Player) {
-		if r.Method == http.MethodGet {
-			http.Redirect(w, r, "/match/"+url.PathEscape(m.ID)+"/draft", http.StatusSeeOther)
-		} else {
-			http.Error(w, "Only the two captains may submit draft moves.", http.StatusForbidden)
-		}
+	participant := m.participant(p.Account.Player)
+	observe := !participant || p.Account.MustChange
+	if observe && r.Method == http.MethodPost {
+		http.Error(w, "Only the two captains may submit draft moves.", http.StatusForbidden)
 		return
 	}
-	if r.Method == http.MethodGet && r.URL.Query().Get("live") != "1" && r.URL.Query().Get("state") != "1" {
+	if !observe && r.Method == http.MethodGet && r.URL.Query().Get("live") != "1" && r.URL.Query().Get("state") != "1" {
 		if err := a.loadDorhamProfile(r, &p); err != nil {
 			a.fail(w, r, false, err)
 			return
 		}
-		p.Dorham.Return = destination
+		p.Dorham.Return = matchDraftPath(m.ID)
 	}
 	a.serveDraft(w, r, &p, m, "", nil, observe)
 }
@@ -436,10 +428,7 @@ func (a *app) practiceRoom(w http.ResponseWriter, r *http.Request) {
 func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matchState, id string, key []byte, observe bool) {
 	path := "/draft/" + id
 	if m.ID != "" {
-		path = "/player/match/" + url.PathEscape(m.ID) + "/draft"
-		if observe {
-			path = "/match/" + url.PathEscape(m.ID) + "/draft"
-		}
+		path = matchDraftPath(m.ID)
 	}
 	live := r.URL.Query().Get("live") == "1"
 	status := http.StatusOK
@@ -504,7 +493,6 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 			p.MatchDraft.Outcome = &outcome
 			p.MatchDraft.Stage = "Recorded match result"
 		}
-		p.MatchDraft.Invite = "/match/" + url.PathEscape(m.ID) + "/draft"
 		p.MatchDraft.EventName, p.MatchDraft.EventURL = m.EventName, "/tournament/"+url.PathEscape(m.Event)
 		if !observe && draftMoveOpen(m) {
 			telegram, dorham, err := a.opponentContacts(r, m, p.Account.Player)
@@ -514,8 +502,10 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 			}
 			p.MatchDraft.OpponentTelegram, p.MatchDraft.OpponentDorham = telegram, dorham
 		}
-		if observe && m.participant(p.Account.Player) {
-			p.MatchDraft.ParticipantURL = "/player/match/" + url.PathEscape(m.ID) + "/draft"
+		if p.Account.Player == 0 {
+			p.MatchDraft.SignInURL = "/login?next=" + url.QueryEscape(path)
+		} else if observe && m.participant(p.Account.Player) {
+			p.MatchDraft.SignInURL = "/password?next=" + url.QueryEscape(path)
 		}
 		if !observe && room.complete() && (draftMoveOpen(m) || m.reviewingResult()) {
 			p.MatchDraft.ResultURL = (&url.URL{Path: "/player", RawQuery: url.Values{"result": {m.ID}}.Encode(), Fragment: "match-" + m.ID}).String()

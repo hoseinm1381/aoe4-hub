@@ -78,7 +78,7 @@
         </div>
         <span class="player-fixture-status" data-status="{{.Status}}">{{tr $.Lang .DisplayStatus}}</span>
         {{if .CanReview}}<a class="button compact" href="/player?view=matches&amp;result={{.ID}}#match-{{.ID}}">{{tr $.Lang "Review result"}}</a>
-        {{else if and .BudgetDraft (not .DraftReady) .CanReport}}<a class="button compact" href="/player/match/{{.ID}}/draft">{{tr $.Lang "Open match draft"}}</a>
+        {{else if and .BudgetDraft (not .DraftReady) .CanReport}}<a class="button compact" href="{{matchDraftPath .ID}}">{{tr $.Lang "Open match draft"}}</a>
         {{else}}<a class="secondary compact" href="/player?view=matches&amp;result={{.ID}}#match-{{.ID}}">{{if and .CanReport (not .Reports)}}{{tr $.Lang "Report result"}}{{else}}{{tr $.Lang "View match"}}{{end}}</a>{{end}}
       </li>
     {{end}}</ul>{{else}}<p class="muted">{{tr .Lang "No upcoming matches."}}</p>{{end}}

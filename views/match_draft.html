@@ -38,7 +38,7 @@
     <div><span class="draft-phase" data-phase="{{if .Reveal}}complete{{else if or .CanBan .CanPick}}turn{{else}}waiting{{end}}" role="status">{{tr $.Lang .Stage}}</span>
       {{if .EventName}}<p class="draft-event-name"><a href="{{.EventURL}}"><bdi>{{.EventName}}</bdi></a> · BO1</p>{{end}}
     </div>
-    {{if .Observer}}<span class="draft-observer">{{tr $.Lang "Observer · read only"}}</span>{{if .ParticipantURL}}<a class="secondary compact" href="{{.ParticipantURL}}">{{tr $.Lang "Open match draft"}}</a>{{end}}
+    {{if .Observer}}<span class="draft-observer">{{tr $.Lang "Observer · read only"}}</span>{{if .SignInURL}}<a class="secondary compact" href="{{.SignInURL}}">{{if $.Account.MustChange}}{{tr $.Lang "Change password"}}{{else}}{{tr $.Lang "Sign in to play"}}{{end}}</a>{{end}}
     {{else}}<a class="secondary compact" href="{{if .Official}}/player?view=matches{{else}}/draft{{end}}">{{if .Official}}{{tr $.Lang "My matches"}}{{else}}{{tr $.Lang "Practice draft"}}{{end}}</a>{{end}}
   </header>
   {{if .CanJoin}}
@@ -70,10 +70,9 @@
   </div>{{end}}
   {{if and .Official (not .Observer)}}
     <details class="draft-share" data-share-panel="match"><summary>{{template "icon" "send"}} {{tr $.Lang "Share match or contact opponent"}}</summary>
-      <p>{{tr $.Lang "Send the match link to your opponent. They sign in with their own account."}}</p>
+      <p>{{tr $.Lang "Share this link with players and viewers. Players sign in to draft."}}</p>
       <div class="draft-share-links">
         <div>{{template "copy-draft-link" (draftCopy $.Lang "Match link" .URL "Copy match link")}}</div>
-        <div>{{template "copy-draft-link" (draftCopy $.Lang "Observer link" .Invite "Copy observer link")}}</div>
       </div>
       {{if or .OpponentTelegram .OpponentDorham}}<div class="actions draft-contacts">
         {{if .OpponentTelegram}}<a class="secondary compact" href="{{.OpponentTelegram}}" target="_blank" rel="noopener noreferrer">{{template "icon" "send"}} Telegram</a>{{end}}

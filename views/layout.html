@@ -159,7 +159,7 @@
       {{if .Map}}<span>{{tr $.Lang "Map"}} · <bdi>{{.Map}}</bdi></span>{{end}}
     </p>{{end}}</div>{{end}}
   </section>{{end}}
-  {{if .BudgetDraft}}{{if not $.Admin}}{{if or .DraftReady (not .FinishedActive)}}<p><a class="button compact" href="/player/match/{{.ID}}/draft">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a></p>{{end}}
+  {{if .BudgetDraft}}{{if not $.Admin}}{{if or .DraftReady (not .FinishedActive)}}<p><a class="button compact" href="{{matchDraftPath .ID}}">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a></p>{{end}}
   {{else if and .CanReport (not .CanReset)}}<form method="post" class="actions" action="{{$.Prefix}}/match/{{.ID}}/draft/reset">
     <button class="secondary compact" data-confirm="{{tr $.Lang "Reset this draft and release its civilization copies?"}}">{{tr $.Lang "Reset match draft"}}</button>
   </form>{{end}}{{end}}

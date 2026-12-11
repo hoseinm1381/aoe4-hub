@@ -147,8 +147,8 @@ func newApp(db *sql.DB, publicHost, adminHost string) (*app, error) {
 			}
 			return prefix + "/match/" + url.PathEscape(id)
 		},
-		"percent": func(value float64) string { return fmt.Sprintf("%.1f%%", value) },
-		"displayName": displayName,
+		"percent":     func(value float64) string { return fmt.Sprintf("%.1f%%", value) },
+		"displayName": displayName, "matchDraftPath": matchDraftPath,
 	}).ParseFS(assets, "views/*.html")
 	if err != nil {
 		return nil, err
@@ -275,9 +275,10 @@ func (a *app) routes() http.Handler {
 	public.HandleFunc("GET /civ-shop", a.civShop)
 	public.HandleFunc("POST /civ-shop", a.saveCivShop)
 	public.HandleFunc("GET /player", a.playerPage)
-	public.HandleFunc("GET /player/match/{id}/draft", a.matchDraft)
+	public.HandleFunc("GET /player/match/{id}/draft", a.legacyMatchDraft)
 	public.HandleFunc("POST /player/match/{id}/draft", a.matchDraft)
-	public.HandleFunc("GET /match/{id}/draft", a.observeMatchDraft)
+	public.HandleFunc("GET /match/{id}/draft", a.matchDraft)
+	public.HandleFunc("POST /match/{id}/draft", a.matchDraft)
 	public.HandleFunc("POST /player/match/{id}", a.playerMatch)
 	public.HandleFunc("POST /player/telegram", a.telegramContact)
 	public.HandleFunc("POST /player/profile", a.saveDorhamProfile)
