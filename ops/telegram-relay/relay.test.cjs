@@ -94,3 +94,15 @@ test('mentions the opponent in the configured group after a blocked DM', () => {
   assert.match(post.text,/@PlayerOne/);
   assert.equal(calls.length,3);
 });
+
+test('ready notifications use a private chat and the direct match URL', () => {
+  const {invoke,calls}=fixture();
+  assert.equal(invoke(sign('draftReadyDM',{chat:'-100111',match:'fixture_2'})).code,'invalid_private_chat');
+  assert.equal(invoke(sign('draftReadyDM',{chat:'12345',match:'../login'})).code,'invalid_match');
+  assert.equal(calls.length,0);
+  assert.equal(invoke(sign('draftReadyDM',{chat:'12345',match:'fixture_2'})).ok,true);
+  assert.equal(calls.length,1);
+  const post=JSON.parse(calls[0].options.payload);
+  assert.equal(post.chat_id,'12345');
+  assert.match(post.text,/https:\/\/aoe4\.dorhamapp\.ir\/player\/match\/fixture_2\/draft$/);
+});

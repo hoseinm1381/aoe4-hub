@@ -41,9 +41,6 @@
     {{if .Observer}}<span class="draft-observer">{{tr $.Lang "Observer · read only"}}</span>{{if .ParticipantURL}}<a class="secondary compact" href="{{.ParticipantURL}}">{{tr $.Lang "Open match draft"}}</a>{{end}}
     {{else}}<a class="secondary compact" href="{{if .Official}}/player?view=matches{{else}}/draft{{end}}">{{if .Official}}{{tr $.Lang "My matches"}}{{else}}{{tr $.Lang "Practice draft"}}{{end}}</a>{{end}}
   </header>
-  {{if and .Official .CanBan (not .Started)}}<form method="post" action="{{.URL}}" class="draft-callout">
- <div><strong>{{tr $.Lang "Start the 30-second draft clock"}}</strong><p>{{tr $.Lang "At zero, an available map or civilization is chosen automatically."}}</p></div>
- <input type="hidden" name="revision" value="{{.Revision}}"><button name="action" value="start">{{tr $.Lang "Start timer"}}</button></form>{{end}}
   {{if .CanJoin}}
     <form method="post" action="{{.URL}}" class="draft-callout" data-callout="join">
       <div><h2>{{tr $.Lang "Join as guest"}}</h2><p>{{tr $.Lang "Take the second seat to ban maps and pick a civilization."}}</p></div>
@@ -59,10 +56,18 @@
     <div class="draft-callout" data-callout="waiting"><div><h2>{{tr $.Lang "Waiting for a guest"}}</h2><p>{{tr $.Lang "Share this room link with the guest captain."}}</p></div></div>
   {{end}}
   <div class="draft-captains">
-    <div class="draft-captain"><small>{{tr $.Lang "Host"}}{{if and (not .Solo) (eq .Side 1)}} · {{tr $.Lang "You"}}{{end}}</small><strong><bdi>{{if .Practice}}{{tr $.Lang .First}}{{else}}{{.First}}{{end}}</bdi></strong></div>
+    <div class="draft-captain"><small>{{tr $.Lang "Host"}}{{if and (not .Solo) (eq .Side 1)}} · {{tr $.Lang "You"}}{{end}}</small><strong><bdi>{{if .Practice}}{{tr $.Lang .First}}{{else}}{{.First}}{{end}}</bdi></strong>{{if .Lobby}}<span class="draft-ready-status" data-ready="{{index .LobbyReady 0}}">{{if index .LobbyReady 0}}✓ {{tr $.Lang "Ready status"}}{{else}}{{tr $.Lang "Not ready"}}{{end}}</span>{{end}}</div>
     <span class="vs">vs</span>
-    <div class="draft-captain"><small>{{tr $.Lang "Guest"}}{{if and (not .Solo) (eq .Side 2)}} · {{tr $.Lang "You"}}{{end}}</small><strong><bdi>{{if .Practice}}{{tr $.Lang .Second}}{{else}}{{.Second}}{{end}}</bdi></strong></div>
+    <div class="draft-captain"><small>{{tr $.Lang "Guest"}}{{if and (not .Solo) (eq .Side 2)}} · {{tr $.Lang "You"}}{{end}}</small><strong><bdi>{{if .Practice}}{{tr $.Lang .Second}}{{else}}{{.Second}}{{end}}</bdi></strong>{{if .Lobby}}<span class="draft-ready-status" data-ready="{{index .LobbyReady 1}}">{{if index .LobbyReady 1}}✓ {{tr $.Lang "Ready status"}}{{else}}{{tr $.Lang "Not ready"}}{{end}}</span>{{end}}</div>
   </div>
+  {{if .Lobby}}<div class="draft-callout" data-draft-lobby>
+    <div><h2 tabindex="-1" data-lobby-heading>{{tr $.Lang "Get ready to draft"}}</h2>
+      <p>{{tr $.Lang "The 30-second timer starts when both players are ready."}}</p></div>
+    {{if .CanReady}}<form method="post" action="{{.URL}}">
+      <input type="hidden" name="room" value="{{.RoomID}}">
+      <button name="action" value="ready">{{tr $.Lang "Ready"}}</button>
+    </form>{{end}}
+  </div>{{end}}
   {{if and .Official (not .Observer)}}
     <details class="draft-share" data-share-panel="match"><summary>{{template "icon" "send"}} {{tr $.Lang "Share match or contact opponent"}}</summary>
       <p>{{tr $.Lang "Send the match link to your opponent. They sign in with their own account."}}</p>
@@ -86,7 +91,7 @@
       {{if .Outcome.Map}} <bdi>{{tr $.Lang "Map"}} · {{.Outcome.Map}}</bdi>{{end}}</div>
   </section>{{end}}
   {{if or (not .Outcome) .Reveal}}
-  {{if ne .Stage "Waiting for a guest"}}
+  {{if .Started}}
   {{if .Map}}<p class="draft-selected-map">{{template "map-art" .Map}}<span>{{tr $.Lang "Selected map"}}</span><strong><bdi>{{.Map}}</bdi></strong></p>
   {{else}}<p class="draft-turn" role="status">{{tr $.Lang "Map ban"}} <bdi>{{.Turn}} / 4</bdi> · <strong><bdi>{{if .Practice}}{{tr $.Lang .CurrentName}}{{else}}{{.CurrentName}}{{end}}</bdi></strong> · {{if .CanBan}}{{tr $.Lang "Your turn"}}{{else}}{{tr $.Lang "Waiting for the captain"}}{{end}}</p>{{end}}
 
@@ -123,10 +128,10 @@
 <section class="panel" id="draft-civilizations" tabindex="-1">
   <h2>{{tr $.Lang "Civilization picks"}}</h2>
   <div class="draft-reveal">
-    {{range $i, $pick := .Picks}}<div class="draft-lock" data-pick-state="{{if $.MatchDraft.Reveal}}revealed{{else if index $.MatchDraft.Ready $i}}locked{{else}}choosing{{end}}">
+    {{range $i, $pick := .Picks}}<div class="draft-lock" data-pick-state="{{if $.MatchDraft.Reveal}}revealed{{else if index $.MatchDraft.PickLocked $i}}locked{{else}}choosing{{end}}">
       <strong><bdi>{{if eq $i 0}}{{if $.MatchDraft.Practice}}{{tr $.Lang $.MatchDraft.First}}{{else}}{{$.MatchDraft.First}}{{end}}{{else}}{{if $.MatchDraft.Practice}}{{tr $.Lang $.MatchDraft.Second}}{{else}}{{$.MatchDraft.Second}}{{end}}{{end}}</bdi></strong>
       {{if $pick.Name}}<span>{{if $pick.Flag}}<img src="{{$pick.Flag}}" width="54" height="38" alt="">{{end}} <bdi>{{tr $.Lang $pick.Name}}</bdi></span>
-      {{else if index $.MatchDraft.Ready $i}}<span>{{tr $.Lang "Locked in"}}</span>
+      {{else if index $.MatchDraft.PickLocked $i}}<span>{{tr $.Lang "Locked in"}}</span>
       {{else}}<span>{{tr $.Lang "Choosing"}}</span>{{end}}
     </div>{{end}}
   </div>

@@ -1902,6 +1902,8 @@ body.public.draft-page { background: var(--bg); }
 .draft-captain { display: grid; gap: 3px; border: 1px solid var(--edge); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--surface-soft); }
 .draft-captain small { color: var(--muted); }
 .draft-captain strong { overflow-wrap: anywhere; }
+.draft-ready-status { font-weight: 700; font-size: .86rem; color: var(--muted); }
+.draft-ready-status[data-ready="true"] { color: var(--fg); background: var(--emerald-soft); border-radius: var(--radius-pill); padding-inline: .5rem; justify-self: start; }
 .draft-share, .draft-practice-share { margin-block: 12px; }
 .draft-share summary { cursor: pointer; font-weight: 780; padding-block: 4px; }
 .draft-share-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 10px 16px; }

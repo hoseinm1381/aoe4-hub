@@ -51,6 +51,8 @@ func TestBudgetDraftTracksInventoryAcrossMatches(t *testing.T) {
 	}
 	draftMaps := func(match string, guest int64) {
 		t.Helper()
+		readyOfficialDraft(t, a, match, 1, guest)
+
 		for i, who := range []int64{1, guest, guest, 1} {
 			if err := move(match, who, "ban", budgetMaps[i]); err != nil {
 				t.Fatal(err)
@@ -67,7 +69,7 @@ func TestBudgetDraftTracksInventoryAcrossMatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := makeMatchDraftView(room("first"), 2, true, matchState{ID: "first", Player1: "One", Player2: "Two"}, nil)
-	if other.Picks[0].Name != "" || !other.Ready[0] {
+	if other.Picks[0].Name != "" || !other.PickLocked[0] {
 		t.Fatal("an unrevealed opponent selection leaked")
 	}
 	if err := move("second", 1, "pick", "English"); err == nil {
@@ -163,7 +165,10 @@ func TestOfficialDraftResetRequiresTheOtherCaptain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(move(1, "ban", "Dry Arabia", ":0"))
+	readyOfficialDraft(t, a, "first", 1, 2)
+	before, err := loadDraftRoom(db, "first", "")
+	must(err)
+	must(move(1, "ban", "Dry Arabia", before.revision()))
 	one, err := loadDraftRoom(db, "first", "")
 	must(err)
 	must(move(1, "request_reset", "", one.revision()))
@@ -225,6 +230,26 @@ func TestPracticeRoomUsesSeparateCaptainSeats(t *testing.T) {
 	spectator := requestForm(h, path, url.Values{"action": {"join"}}, nil)
 	if spectator.Code != http.StatusForbidden {
 		t.Fatal("a third person joined a full practice room")
+	}
+	read := func() draftRoom {
+		t.Helper()
+		room, err := loadDraftRoom(db, "", path[strings.LastIndex(path, "/")+1:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return room
+	}
+	room := read()
+	if room.Deadline != 0 || room.started() {
+		t.Fatal("joining started the draft", room)
+	}
+	hostReady := requestForm(h, path, url.Values{"action": {"ready"}, "room": {room.ID}}, create.Result().Cookies()[0])
+	if hostReady.Code != http.StatusSeeOther || read().Deadline != 0 {
+		t.Fatal("one Ready started the clock", hostReady.Code)
+	}
+	guestReady := requestForm(h, path, url.Values{"action": {"ready"}, "room": {room.ID}}, join.Result().Cookies()[0])
+	if guestReady.Code != http.StatusSeeOther || read().Deadline == 0 {
+		t.Fatal("two Ready actions did not start the clock", guestReady.Code)
 	}
 }
 
@@ -331,7 +356,17 @@ func TestTimedOfficialDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := app{db: db}
-	if err := a.updateDraftRoom("first", "", 1, nil, "start", "", ":0", ""); err != nil {
+	if err := a.updateDraftRoom("first", "", 1, nil, "ready", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := loadDraftRoom(db, "first", "")
+	if err != nil || waiting.started() || waiting.Deadline != 0 || waiting.LobbyReady != [2]bool{true, false} {
+		t.Fatal(waiting, err)
+	}
+	if err := a.updateDraftRoom("first", "", 1, nil, "ban", budgetMaps[0], waiting.revision(), waiting.ID); err == nil {
+		t.Fatal("one captain bypassed the lobby")
+	}
+	if err := a.updateDraftRoom("first", "", 2, nil, "ready", "", "", waiting.ID); err != nil {
 		t.Fatal(err)
 	}
 	room, err := loadDraftRoom(db, "first", "")
@@ -379,5 +414,14 @@ func TestTimedOfficialDraft(t *testing.T) {
 	room, err = loadDraftRoom(db, "first", "")
 	if err != nil || room.Civ != [2]string{"English", "French"} || room.Deadline != 0 {
 		t.Fatal(room, err)
+	}
+}
+
+func readyOfficialDraft(t *testing.T, a *app, match string, first, second int64) {
+	t.Helper()
+	for _, player := range []int64{first, second} {
+		if err := a.updateDraftRoom(match, "", player, nil, "ready", "", "", ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

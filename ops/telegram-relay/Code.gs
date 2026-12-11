@@ -1,6 +1,6 @@
 // Deploy as its own Apps Script web app. Bot and signing credentials are script properties.
 const RELAY_WINDOW = 90;
-const RELAY_METHODS = ['probe', 'getMe', 'sendPoll', 'sendMessage', 'draftResetDM', 'verifyPrivateChat', 'privateChatReady'];
+const RELAY_METHODS = ['probe', 'getMe', 'sendPoll', 'sendMessage', 'draftResetDM', 'draftReadyDM', 'verifyPrivateChat', 'privateChatReady'];
 
 function doGet() {
   return relayResponse_({ok: false, code: 'post_required'});
@@ -69,13 +69,16 @@ function dispatchRelay_(body) {
   if (request.action === 'privateChatReady') return {ok:true, groupReady: !!resolveResetGroup_(token, group)};
   let method = request.action;
   let telegramBody = {};
-  if (method === 'draftResetDM' || method === 'verifyPrivateChat') {
+  if (method === 'draftResetDM' || method === 'draftReadyDM' || method === 'verifyPrivateChat') {
     const privateID = typeof payload.chat === 'string' && /^[1-9][0-9]{0,15}$/.test(payload.chat);
     if (!privateID && (payload.chat !== undefined || method !== 'draftResetDM')) return failure('invalid_private_chat');
     let text;
-    if (method === 'draftResetDM') {
+    if (method !== 'verifyPrivateChat') {
       if (typeof payload.match !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(payload.match)) return failure('invalid_match');
-      text = 'حریفت درخواست ریست درفت داده است. برای بررسی درخواست وارد مچ شو.\nhttps://aoe4.dorhamapp.ir/player/match/' + payload.match + '/draft#draft-reset';
+      const matchURL = 'https://aoe4.dorhamapp.ir/player/match/' + payload.match + '/draft';
+      text = method === 'draftReadyDM'
+        ? 'حریفت برای درفت آماده است. برای شروع، وارد همین مچ شو و «آماده‌ام» را بزن.\n' + matchURL
+        : 'حریفت درخواست ریست درفت داده است. برای بررسی درخواست وارد مچ شو.\n' + matchURL + '#draft-reset';
       if (!privateID) return sendResetToGroup_(token, group, payload, text);
     } else {
       if (!/^[A-Za-z0-9_-]{8}$/.test(payload.code) || !/^[A-Za-z0-9_]{3,64}$/.test(payload.handle)) return failure('invalid_verification');

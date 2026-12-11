@@ -236,6 +236,11 @@ func migrate(db *sql.DB) error {
 	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS draft_notifications(room_id TEXT PRIMARY KEY REFERENCES draft_rooms(id) ON DELETE CASCADE, recipient INTEGER NOT NULL,requester INTEGER NOT NULL,chat TEXT NOT NULL,next_attempt INTEGER NOT NULL,created INTEGER NOT NULL)`); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS draft_readiness(
+    room_id TEXT NOT NULL REFERENCES draft_rooms(id) ON DELETE CASCADE,
+    side INTEGER NOT NULL CHECK(side IN (1,2)), PRIMARY KEY(room_id,side))`); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

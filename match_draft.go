@@ -43,6 +43,7 @@ type draftRoom struct {
 	Bans              []string
 	Civ               [2]string
 	Deadline, ResetBy int64
+	LobbyReady        [2]bool
 }
 
 type draftCard struct {
@@ -59,7 +60,8 @@ type matchDraftView struct {
 	Practice, CanJoin, CanBan, CanPick, CanUndo, Waiting                                  bool
 	Reveal, Started, Official, Solo, CanCreate                                            bool
 	Turn, Side                                                                            int
-	Ready                                                                                 [2]bool
+	LobbyReady, PickLocked                                                                [2]bool
+	Lobby, CanReady                                                                       bool
 	Picks                                                                                 [2]draftCard
 	Maps, Civs                                                                            []draftCard
 	Outcome                                                                               *resultReport
@@ -180,7 +182,9 @@ func (a *app) playerLineup(player int64) (pendingLineup, error) {
 func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 	var room draftRoom
 	rows, err := q.Query(`SELECT r.id,COALESCE(r.match_id,''),r.host_key,r.guest_key,r.solo,r.version,r.selected_map,
-		COALESCE((SELECT deadline FROM draft_clocks WHERE room_id=r.id),0), COALESCE(v.phase,''),COALESCE(v.side,0),COALESCE(v.choice,''),COALESCE(CAST(s.value AS INTEGER),0) FROM draft_rooms r
+		COALESCE((SELECT deadline FROM draft_clocks WHERE room_id=r.id),0), COALESCE(v.phase,''),COALESCE(v.side,0),COALESCE(v.choice,''),COALESCE(CAST(s.value AS INTEGER),0),
+        EXISTS(SELECT 1 FROM draft_readiness WHERE room_id=r.id AND side=1),
+        EXISTS(SELECT 1 FROM draft_readiness WHERE room_id=r.id AND side=2) FROM draft_rooms r
 		LEFT JOIN draft_moves v ON v.room_id=r.id
 		LEFT JOIN settings s ON s.key='draft_reset:'||r.match_id
 		WHERE (r.match_id=? AND ?<>'') OR (r.id=? AND r.match_id IS NULL) ORDER BY v.turn`, matchID, matchID, roomID)
@@ -192,7 +196,7 @@ func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 		var phase, name string
 		var side int
 		if err := rows.Scan(&room.ID, &room.MatchID, &room.Host, &room.Guest, &room.Solo, &room.Version, &room.Map,
-			&room.Deadline, &phase, &side, &name, &room.ResetBy); err != nil {
+			&room.Deadline, &phase, &side, &name, &room.ResetBy, &room.LobbyReady[0], &room.LobbyReady[1]); err != nil {
 			return room, err
 		}
 		if phase == "ban" {
@@ -212,6 +216,11 @@ func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 
 func (room draftRoom) complete() bool {
 	return room.Map != "" && room.Civ[0] != "" && room.Civ[1] != ""
+}
+
+func (room draftRoom) started() bool {
+	// Keep drafts with moves recorded before ready checks were introduced.
+	return room.Solo || len(room.Bans) > 0 || room.Map != "" || (room.LobbyReady[0] && room.LobbyReady[1])
 }
 
 func (room draftRoom) revision() string {
@@ -246,12 +255,17 @@ func draftMoveOpen(m matchState) bool {
 func makeMatchDraftView(room draftRoom, side int, canMove bool, m matchState, cards []draftCard) matchDraftView {
 	v := matchDraftView{Map: room.Map, Revision: room.revision(), RoomID: room.ID, First: m.Player1, Second: m.Player2,
 		Deadline: room.Deadline, Turn: len(room.Bans) + 1, Side: side, Civs: cards, Official: room.MatchID != "" || m.ID != "",
-		Started: room.ID != "", Reveal: room.complete(), Solo: room.Solo}
+		Started: room.started(), Reveal: room.complete(), Solo: room.Solo, LobbyReady: room.LobbyReady}
 	if v.First == "" {
 		v.First, v.Second, v.Practice = "Host", "Guest", true
 	}
 	v.CanJoin = v.Practice && side == 0 && len(room.Guest) == 0 && !room.Solo
-	v.Ready = [2]bool{room.Civ[0] != "", room.Civ[1] != ""}
+	v.Lobby = !v.Started && (v.Practice || draftMoveOpen(m))
+	v.CanReady = v.Lobby && canMove && side > 0 && !room.LobbyReady[side-1]
+	v.PickLocked = [2]bool{room.Civ[0] != "", room.Civ[1] != ""}
+	if !v.Started {
+		v.Deadline = 0
+	}
 	v.CanReset = v.Official && v.Started && canMove && side > 0
 	if v.CanReset && room.ResetBy > 0 {
 		requester := matchDraftSide(m, room.ResetBy)
@@ -265,7 +279,11 @@ func makeMatchDraftView(room draftRoom, side int, canMove bool, m matchState, ca
 			v.Picks[i] = draftCard{Name: name, Flag: civilizationFlag(name)}
 		}
 	}
-	if v.Map == "" && len(room.Bans) < len(budgetMapTurns) {
+	if v.Lobby {
+		v.Stage = "Waiting for both players to be ready"
+	} else if !v.Started {
+		v.Stage = "Draft unavailable"
+	} else if v.Map == "" && len(room.Bans) < len(budgetMapTurns) {
 		turnSide := budgetMapTurns[len(room.Bans)]
 		v.Stage, v.CurrentName = "Map bans", [2]string{v.First, v.Second}[turnSide-1]
 		v.CanBan = canMove && side == turnSide
@@ -273,8 +291,8 @@ func makeMatchDraftView(room draftRoom, side int, canMove bool, m matchState, ca
 		v.Stage = "Draft complete"
 	} else {
 		v.Stage = "Blind civilization picks"
-		v.CanPick = canMove && room.Map != "" && side > 0 && !v.Ready[side-1]
-		v.CanUndo = canMove && room.Map != "" && side > 0 && v.Ready[side-1] && !room.Solo
+		v.CanPick = canMove && room.Map != "" && side > 0 && !v.PickLocked[side-1]
+		v.CanUndo = canMove && room.Map != "" && side > 0 && v.PickLocked[side-1] && !room.Solo
 	}
 	v.Waiting = canMove && side > 0 && !v.Reveal && !v.CanBan && !v.CanPick || v.Practice && side == 0 && !v.Reveal
 	for _, name := range budgetMaps {
@@ -568,14 +586,13 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 	}
 	room, err := loadDraftRoom(tx, matchID, id)
 	if errors.Is(err, sql.ErrNoRows) && matchID != "" {
-		if (action != "ban" && action != "start") || side != 1 || revision != ":0" {
-			return draftError{http.StatusConflict, "The host must start with the first map ban."}
+		if action != "ready" || roomID != "" {
+			return draftError{http.StatusConflict, "Both players must be ready before starting the draft."}
 		}
 		room.ID, room.MatchID = newToken(16), matchID
 		if _, err := tx.Exec("INSERT INTO draft_rooms(id,match_id,created_at) VALUES(?,?,?)", room.ID, matchID, time.Now().Unix()); err != nil {
 			return err
 		}
-		revision = room.revision()
 	} else if errors.Is(err, sql.ErrNoRows) {
 		return draftError{http.StatusNotFound, "Draft room not found."}
 	} else if err != nil {
@@ -584,9 +601,6 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 	if matchID == "" {
 		side, player = room.practiceSide(key), 0
 		if action == "join" && side == 0 && len(key) > 0 && len(room.Guest) == 0 && !room.Solo {
-			if err := setDraftClock(tx, room.ID); err != nil {
-				return err
-			}
 			if _, err := tx.Exec("UPDATE draft_rooms SET guest_key=?,version=version+1 WHERE id=?", key, room.ID); err != nil {
 				return err
 			}
@@ -596,18 +610,40 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 			return draftError{http.StatusForbidden, "Both captains must join before drafting."}
 		}
 	}
+	if action == "ready" {
+		if roomID != "" && roomID != room.ID {
+			return draftError{http.StatusConflict, "The draft changed. Please try again."}
+		}
+		if room.started() || room.LobbyReady[side-1] {
+			return nil
+		}
+		if _, err := tx.Exec("INSERT INTO draft_readiness(room_id,side) VALUES(?,?)", room.ID, side); err != nil {
+			return err
+		}
+		if room.LobbyReady[2-side] {
+			if err := setDraftClock(tx, room.ID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("DELETE FROM draft_notifications WHERE room_id=?", room.ID); err != nil {
+				return err
+			}
+		} else if matchID != "" {
+			if err := a.queueDraftDM(tx, m, room, player, true); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec("UPDATE draft_rooms SET version=version+1 WHERE id=?", room.ID); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if !room.started() {
+		return draftError{http.StatusConflict, "Both players must be ready before starting the draft."}
+	}
 	if room.Deadline > 0 && room.Deadline <= time.Now().Unix() && (action == "ban" || action == "pick" || action == "undo") {
 		return draftError{http.StatusConflict, "Time is up. Updating the draft."}
 	}
 	switch action {
-	case "start":
-		if matchID == "" || side != 1 || room.Deadline != 0 || room.Version != 0 || revision != room.revision() {
-			return draftError{http.StatusConflict, "The draft has already started."}
-		}
-		if err := setDraftClock(tx, room.ID); err != nil {
-			return err
-		}
-		return tx.Commit()
 	case "request_reset", "approve_reset", "cancel_reset":
 		if matchID == "" || revision != room.revision() {
 			return draftError{http.StatusConflict, "The draft changed. Review it before resetting."}
@@ -616,7 +652,7 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 			return err
 		}
 		if action == "request_reset" {
-			if err := a.queueDraftDM(tx, m, room, player); err != nil {
+			if err := a.queueDraftDM(tx, m, room, player, false); err != nil {
 				return err
 			}
 		}

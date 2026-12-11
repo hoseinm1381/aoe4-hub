@@ -125,8 +125,8 @@
         button => button.name === active.name && button.value === active.value && active.name
       );
       if (match) match.focus({ preventScroll: true });
-      else if (active.name === "choice" || active.value === "join") {
-        panel.querySelector("[data-turn-key]:not([hidden]) a, [data-copy-button]:not([hidden]), .draft-arena-head a")?.focus({ preventScroll: true });
+      else if (active.name === "choice" || active.value === "join" || active.value === "ready") {
+        panel.querySelector("[data-turn-key]:not([hidden]) a, [data-lobby-heading], [data-copy-button]:not([hidden]), .draft-arena-head a")?.focus({ preventScroll: true });
       }
     } else if (active?.matches("[data-draft-invite]")) {
       [...panel.querySelectorAll("[data-draft-invite]")].find(field => field.ariaLabel === active.ariaLabel)?.focus({ preventScroll: true });

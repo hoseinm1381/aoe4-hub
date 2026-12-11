@@ -75,7 +75,7 @@ func expireDraftTurn(db *sql.DB, id string) error {
 	if _, err = tx.Exec("DELETE FROM draft_clocks WHERE room_id=?", id); err != nil {
 		return err
 	}
-	if room.complete() {
+	if !room.started() || room.complete() {
 		return tx.Commit()
 	}
 	var m matchState

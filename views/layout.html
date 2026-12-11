@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
-<link rel="stylesheet" href="/static/site.css?v=local-pass8">
+<link rel="stylesheet" href="/static/site.css?v=draft-ready1">
 {{if eq .View "player"}}<link rel="stylesheet" href="/static/player-dashboard.css?v=3">{{end}}
 {{if and (not .Admin) .Account.Player (not .Account.MustChange)}}<script src="/static/player-dashboard.js?v=2" defer></script>{{end}}
 {{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=control2">{{end}}
 <script src="/static/site.js?v=draft-art-clock1" defer></script>
 {{if .Admin}}<script src="/static/admin.js?v=control2" defer></script>{{end}}
 {{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
-{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=4" defer></script>{{end}}
+{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=5" defer></script>{{end}}
 {{if eq .View "home"}}<script src="/static/home-news.js?v=2" defer></script>{{end}}
 </head>
 <body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}{{if eq .View "match-draft"}} draft-page{{end}}{{if eq .View "player"}} player-dashboard-page{{end}}">

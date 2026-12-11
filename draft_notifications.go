@@ -20,52 +20,58 @@ func (a *app) online(player int64) bool {
 	return ok && time.Since(seen.(time.Time)) < 30*time.Second
 }
 
-func (a *app) queueDraftDM(tx *sql.Tx, m matchState, room draftRoom, requester int64) error {
+func (a *app) queueDraftDM(tx *sql.Tx, m matchState, room draftRoom, requester int64, readyInvite bool) error {
 	opponent := m.First
 	if opponent == requester {
 		opponent = m.Second
 	}
-	if a.online(opponent) {
+	if !readyInvite && a.online(opponent) {
 		return nil
 	}
 	_, err := tx.Exec(`INSERT INTO draft_notifications(room_id,recipient,requester,chat,next_attempt,created)
- SELECT ?,p.id,?,p.telegram_chat_id,unixepoch(),unixepoch() FROM players p WHERE p.id=? AND (p.telegram_chat_id<>'' OR p.telegram_handle<>'') AND
- NOT EXISTS(SELECT 1 FROM players other WHERE other.id<>p.id AND p.telegram_chat_id<>'' AND other.telegram_chat_id=p.telegram_chat_id)`, room.ID, requester, opponent)
+ SELECT ?,p.id,?,p.telegram_chat_id,unixepoch(),unixepoch() FROM players p WHERE p.id=? AND (p.telegram_chat_id<>'' OR (NOT ? AND p.telegram_handle<>'')) AND
+ NOT EXISTS(SELECT 1 FROM players other WHERE other.id<>p.id AND p.telegram_chat_id<>'' AND other.telegram_chat_id=p.telegram_chat_id)`, room.ID, requester, opponent, readyInvite)
 	return err
 }
 
 func (a *app) deliverDraftDM(ctx context.Context, relay telegramRelay) error {
 	var room, match, chat, handle string
 	var player int64
+	var readyInvite bool
 	// Reserve before network I/O. An ambiguous timeout must not duplicate a private message.
 	err := a.db.QueryRowContext(ctx, `UPDATE draft_notifications SET next_attempt=0 WHERE room_id=(
  SELECT n.room_id FROM draft_notifications n JOIN draft_rooms r ON r.id=n.room_id
  JOIN matches m ON m.id=r.match_id JOIN tournaments t ON t.id=m.tournament_id
  JOIN players p ON p.id=n.recipient AND p.telegram_chat_id=n.chat
- JOIN settings s ON s.key='draft_reset:'||m.id AND s.value=CAST(n.requester AS TEXT)
+ LEFT JOIN settings s ON s.key='draft_reset:'||m.id AND s.value=CAST(n.requester AS TEXT)
  WHERE n.next_attempt BETWEEN 1 AND unixepoch() AND n.created>unixepoch()-86400 AND t.status='active'
- AND m.status IN ('pending','active','in_progress') ORDER BY n.created LIMIT 1)
- RETURNING room_id,recipient,chat,(SELECT match_id FROM draft_rooms WHERE id=room_id),(SELECT telegram_handle FROM players WHERE id=recipient)`).Scan(&room, &player, &chat, &match, &handle)
+ AND m.status IN ('pending','active','in_progress')
+ AND (s.key IS NOT NULL OR (SELECT COUNT(*) FROM draft_readiness WHERE room_id=r.id)=1) ORDER BY n.created LIMIT 1)
+ RETURNING room_id,recipient,chat,(SELECT match_id FROM draft_rooms WHERE id=room_id),(SELECT telegram_handle FROM players WHERE id=recipient),
+ (SELECT COUNT(*) FROM draft_readiness WHERE draft_readiness.room_id=draft_notifications.room_id)=1`).Scan(&room, &player, &chat, &match, &handle, &readyInvite)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if a.online(player) {
+	if !readyInvite && a.online(player) {
 		return nil
 	}
 	payload := map[string]string{"match": match}
 	if privateChatID.MatchString(chat) {
 		payload["chat"] = chat
 	}
-	if username, ok := signupTelegram(handle); ok && username != "" {
+	action := "draftResetDM"
+	if readyInvite {
+		action = "draftReadyDM"
+	} else if username, ok := signupTelegram(handle); ok && username != "" {
 		payload["handle"] = strings.TrimPrefix(username, "@")
 	}
 	if len(payload) == 1 {
 		return nil
 	}
-	reply, err := relay.call(ctx, relayClient, "draftResetDM", payload)
+	reply, err := relay.call(ctx, relayClient, action, payload)
 	if err != nil {
 		if reply.Code == "invalid_request" || reply.Code == "relay_busy" || reply.Code == "bot_not_configured" || reply.Code == "group_not_configured" {
 			_, _ = a.db.ExecContext(ctx, "UPDATE draft_notifications SET next_attempt=unixepoch()+300 WHERE room_id=? AND next_attempt=0", room)
