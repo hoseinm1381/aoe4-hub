@@ -318,9 +318,54 @@
   });
 
   /* ---------- Team Elo Slot Picker & Copy ---------- */
+  const message = document.querySelector('[data-message]');
+  const targetCard = document.getElementById(location.hash.slice(1));
+  if (message && targetCard?.matches('.match-panel')) {
+    targetCard.prepend(message);
+    requestAnimationFrame(() => targetCard.scrollIntoView({block:'start',behavior:'instant'}));
+  }
+  document.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-copy-match]');
+    if (!button) return;
+    const url=new URL(button.dataset.copyMatch,location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      const old=button.textContent;
+      button.textContent=fa?'کپی شد':'Copied';
+      setTimeout(()=>button.textContent=old,1800);
+    } catch {window.prompt(fa?'لینک بازی':'Match link',url)}
+  });
+
   const teamForm = document.querySelector('[data-team-form]');
   if (teamForm) {
     const teamSlots = Array.from(teamForm.querySelectorAll('[data-team-id]'));
+    const renderNames = () => {
+      for (const input of teamSlots) {
+        let row=input.closest('label').nextElementSibling;
+        if(!row?.matches('.team-choice')){
+          row=document.createElement('div'); row.className='team-choice';
+          input.closest('label').after(row);
+        }
+        let name='';
+        try{name=sessionStorage.getItem('team:'+input.value)||'';}catch{}
+        row.replaceChildren();
+        row.hidden=!input.value;
+        if (input.value) {
+          const remove=document.createElement('button');
+          remove.type='button'; remove.className='secondary compact';
+          remove.textContent=fa?'حذف':'Remove';
+          remove.onclick=()=>{input.value='';renderNames();input.focus()};
+          row.append(name||input.value,remove);
+        }
+      }
+    };
+    for(const input of teamSlots){
+      const wrap=document.createElement('div');
+      input.closest('label').before(wrap);
+      wrap.append(input.closest('label'));
+      input.addEventListener('input',renderNames);
+    }
+    renderNames();
     const status = teamForm.querySelector('[data-team-status]');
     for (const selector of teamForm.querySelectorAll('[data-team-select]')) {
       selector.addEventListener('click', () => {
@@ -335,6 +380,8 @@
           return;
         }
         slot.value = id;
+        try{sessionStorage.setItem("team:"+id,selector.closest("li").querySelector("strong").textContent.trim())}catch{}
+        renderNames();
         slot.focus();
         playSfx('coin');
         status.textContent = fa ? 'بازیکن به تیم اضافه شد.' : 'Player added to the team.';

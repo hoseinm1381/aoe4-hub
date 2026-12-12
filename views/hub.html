@@ -24,6 +24,7 @@
     <button class="news-direction" type="button" data-news-step="1" aria-label="{{tr .Lang "Next story"}}"><span aria-hidden="true">›</span></button>
   </div>
   </div>
+  <div class="news-tools" hidden><span class="news-position" dir="ltr"></span><button class="secondary compact" data-news-pause></button></div>
 </section>
 {{end}}
 
@@ -68,9 +69,9 @@
   <button class="secondary" type="submit">{{tr .Lang "Apply"}}</button>
 </form>
 <section class="panel">
-  {{if .PlayerRanks}}<div class="table-wrap" tabindex="0" role="region" aria-label="{{tr .Lang "Player records"}}"><table>
-    <thead><tr><th scope="col">{{tr .Lang "Player"}}</th><th scope="col">{{tr .Lang "Elo"}}</th><th scope="col">{{tr .Lang "Matches"}}</th><th scope="col">{{tr .Lang "Titles"}}</th><th scope="col">{{tr .Lang "Ranked 1v1"}}</th></tr></thead>
-    <tbody>{{range .PlayerRanks}}<tr><th scope="row"><a href="/players/{{.ID}}"><bdi>{{.Name}}</bdi></a></th><td>{{.Elo}}</td><td>{{.Matches}}</td><td>{{.Titles}}</td><td>{{if .Ranked}}{{.Ranked}}{{else}}—{{end}}</td></tr>{{end}}</tbody>
+  {{if .PlayerRanks}}<div class="table-wrap ranking-table" tabindex="0" role="region" aria-label="{{tr .Lang "Player records"}}"><table>
+    <thead><tr><th scope="col">{{tr .Lang "Player"}}</th><th scope="col">{{tr .Lang "Elo"}}</th><th scope="col">{{if eq .Lang "fa"}}بازی{{else}}{{tr .Lang "Matches"}}{{end}}</th><th scope="col">{{if eq .Lang "fa"}}جام{{else}}{{tr .Lang "Titles"}}{{end}}</th><th scope="col" title="{{tr .Lang "Ranked 1v1"}}">{{if eq .Lang "fa"}}رنک ۱v۱{{else}}1v1{{end}}</th></tr></thead>
+    <tbody>{{range .PlayerRanks}}<tr><th scope="row"><bdi class="ranking">{{.Position}}</bdi> <a href="/players/{{.ID}}"><bdi>{{.Name}}</bdi></a></th><td>{{.Elo}}</td><td>{{.Matches}}</td><td>{{.Titles}}</td><td>{{if .Ranked}}{{.Ranked}}{{else}}—{{end}}</td></tr>{{end}}</tbody>
   </table></div>{{else}}<p class="muted">{{tr .Lang "No records to show."}}</p>{{end}}
 </section>
 {{end}}
@@ -85,7 +86,7 @@
 <dl class="record-summary">
   <div class="panel"><dt>{{tr $.Lang "Tournament Elo"}}</dt><dd>{{.Player.Elo}}</dd></div>
   <div class="panel"><dt>{{tr $.Lang "Titles"}}</dt><dd>{{.Player.Titles}}</dd></div>
-  <div class="panel"><dt>{{tr $.Lang "Wins / losses"}}</dt><dd><bdi>{{.Wins}} / {{.Losses}}</bdi></dd></div>
+  <div class="panel"><dt>{{tr $.Lang "Wins / losses"}}</dt><dd><bdi dir="ltr">{{.Wins}} / {{.Losses}}</bdi></dd></div>
   <div class="panel"><dt>{{tr $.Lang "Recorded win rate"}}</dt><dd>{{if or .Wins .Losses}}<bdi>{{percent .WinRate}}</bdi>{{else}}—{{end}}</dd></div>
 </dl>
 <p class="muted">{{tr $.Lang "From recorded tournament matches with identifiable results."}}</p>
@@ -93,7 +94,7 @@
 <div class="split">
   <section class="panel"><h2>{{tr $.Lang "Head to head"}}</h2><div class="table-wrap" tabindex="0" role="region" aria-label="{{tr $.Lang "Head to head"}}"><table>
     <thead><tr><th scope="col">{{tr $.Lang "Opponent"}}</th><th scope="col">{{tr $.Lang "Wins"}}</th><th scope="col">{{tr $.Lang "Losses"}}</th></tr></thead>
-    <tbody>{{range .Opponents}}<tr><th scope="row">{{if .ID}}<a href="/players/{{.ID}}"><bdi>{{.Name}}</bdi></a>{{else}}<bdi>{{.Name}}</bdi>{{end}}</th><td>{{.Wins}}</td><td>{{.Losses}}</td></tr>{{end}}</tbody>
+    <tbody>{{range .Opponents}}<tr{{if and $.Account.Player (eq .ID $.Account.Player)}} class="my-record"{{end}}><th scope="row">{{if .ID}}<a href="/players/{{.ID}}"><bdi>{{.Name}}</bdi></a>{{else}}<bdi>{{.Name}}</bdi>{{end}}</th><td>{{.Wins}}</td><td>{{.Losses}}</td></tr>{{end}}</tbody>
   </table></div></section>
   <section class="panel"><h2>{{tr $.Lang "Most played civilizations"}}</h2>
     {{if .Civilizations}}<ul class="plain-list visual-stats">{{range .Civilizations}}<li>
@@ -109,7 +110,7 @@
     <p><a href="/tournament/{{.ID}}">{{tr $.Lang "View tournament"}}</a></p>
     <ul class="plain-list">{{range .Matches}}<li>
       {{if .OpponentID}}<a href="/players/{{.OpponentID}}"><bdi>{{.Opponent}}</bdi></a>{{else}}<bdi>{{.Opponent}}</bdi>{{end}}
-      <span class="record-result">{{if .Won}}{{tr $.Lang "Win"}}{{else}}{{tr $.Lang "Loss"}}{{end}}{{if or .Score .Against}} · <bdi>{{.Score}}–{{.Against}}</bdi>{{end}}{{if .Format}} · <bdi>{{.Format}}</bdi>{{end}}{{if .Civ}} · <bdi>{{tr $.Lang .Civ}}</bdi>{{end}}{{if .Map}} · <bdi>{{.Map}}</bdi>{{end}}</span>
+      <span class="record-result">{{if .Won}}{{tr $.Lang "Win"}}{{else}}{{tr $.Lang "Loss"}}{{end}}{{if or .Score .Against}} · <bdi dir="ltr">{{.Score}}–{{.Against}}</bdi>{{end}}{{if .Format}} · <bdi>{{.Format}}</bdi>{{end}}{{if .Civ}} · <bdi>{{tr $.Lang .Civ}}</bdi>{{end}}{{if .Map}} · <bdi>{{.Map}}</bdi>{{end}}</span>
     </li>{{end}}</ul>
   </details>{{end}}
 </section>
@@ -118,7 +119,6 @@
 {{end}}
 
 {{define "prediction-history"}}
-<div class="prediction-board">{{template "tables" .}}</div>
 <section class="panel">
   <h2>{{tr .Lang "Prediction history"}}</h2>
   {{if .Predictors}}<form method="get" action="/predictions" class="match-filters">
@@ -129,6 +129,7 @@
   {{else}}<p class="muted">{{tr .Lang "No closed predictions are available yet."}}</p>{{end}}
 </section>
 {{if .Predictor}}{{template "prediction-history-table" .}}{{end}}
+<div class="prediction-board">{{template "tables" .}}</div>
 {{end}}
 
 {{define "prediction-history-table"}}

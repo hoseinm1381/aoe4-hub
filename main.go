@@ -241,6 +241,15 @@ func migrate(db *sql.DB) error {
     side INTEGER NOT NULL CHECK(side IN (1,2)), PRIMARY KEY(room_id,side))`); err != nil {
 		return err
 	}
+	// A single Ready is leased. A started room keeps both rows permanently.
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS draft_wait(
+      room_id TEXT PRIMARY KEY REFERENCES draft_rooms(id) ON DELETE CASCADE,
+      side INTEGER NOT NULL CHECK(side IN (1,2)), expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS draft_invite_limit(room_id TEXT NOT NULL REFERENCES draft_rooms(id) ON DELETE CASCADE, side INTEGER NOT NULL, sent INTEGER NOT NULL,PRIMARY KEY(room_id,side));
+      DELETE FROM draft_notifications WHERE room_id IN (SELECT room_id FROM draft_readiness GROUP BY room_id HAVING count(*)=1) AND room_id NOT IN (SELECT room_id FROM draft_wait);
+      DELETE FROM draft_readiness WHERE room_id IN (SELECT room_id FROM draft_readiness GROUP BY room_id HAVING count(*)=1) AND room_id NOT IN (SELECT room_id FROM draft_wait)`); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

@@ -7,7 +7,9 @@
       form.querySelector('[data-custom-event]').hidden = !custom;
       form.querySelector('[data-fixtures-preview]').hidden = custom;
       form.querySelectorAll('[data-bracket-field]').forEach((field) => {
-        field.hidden = custom;
+        const name = field.querySelector('input,select').name;
+        field.hidden = custom || (eventKind.value === 'league' && (name === 'playoff' || name === 'final')) ||
+          (eventKind.value === 'knockout' && (name === 'group_size' || name === 'format'));
         field.querySelector('input, select').disabled = custom;
       });
     };
@@ -26,7 +28,10 @@
 
     function updateCount() {
       const n = items.filter((el) => el.querySelector('input[type="checkbox"]')?.checked).length;
-      if (countEl) countEl.textContent = `${n} selected`;
+      const hidden = items.filter(el=>el.hidden && el.querySelector('input').checked).length;
+      if (countEl) countEl.textContent = document.documentElement.lang === "fa" ?
+        n+" نفر انتخاب شده"+(hidden?" · "+hidden+" خارج از فیلتر":"") :
+        n+" selected"+(hidden?" · "+hidden+" outside filter":"");
     }
 
     items.forEach((el) => {
@@ -40,6 +45,7 @@
           const name = (el.dataset.playerName || '').toLowerCase();
           el.hidden = q !== '' && !name.includes(q);
         });
+        updateCount();
       });
     }
 
@@ -49,11 +55,11 @@
         if (act === 'all') {
           items.forEach((el) => { if (!el.hidden) el.querySelector('input').checked = true; });
         } else if (act === 'none') {
-          items.forEach((el) => { el.querySelector('input').checked = false; });
+          items.filter(el=>!el.hidden).forEach((el) => { el.querySelector('input').checked = false; });
         } else if (act === 'top8' || act === 'top16') {
           const limit = act === 'top8' ? 8 : 16;
-          items.forEach((el) => { el.querySelector('input').checked = false; });
-          [...items]
+          items.filter(el=>!el.hidden).forEach((el) => { el.querySelector('input').checked = false; });
+          items.filter(el=>!el.hidden)
             .sort((a, b) => (Number(b.dataset.playerElo) || 0) - (Number(a.dataset.playerElo) || 0))
             .slice(0, limit)
             .forEach((el) => { el.querySelector('input').checked = true; });
@@ -72,11 +78,30 @@
   if (liveFilter && liveGrid) {
     const cards = Array.from(liveGrid.querySelectorAll('[data-live-card]'));
     liveFilter.addEventListener('input', () => {
-      const q = liveFilter.value.trim().toLowerCase();
+      const q = liveFilter.value.trim().replace(/^@/,'').toLowerCase();
       cards.forEach((card) => {
-        card.hidden = q !== '' && !card.textContent.toLowerCase().includes(q);
+        card.hidden = q !== '' && !(card.dataset.search || card.textContent).toLowerCase().includes(q);
       });
     });
+  }
+
+  const mapFilter = document.querySelector('[data-map-filter]');
+  if (mapFilter) {
+    const rows = [...document.querySelectorAll('.map-catalog-table tbody tr')];
+    const [category,status] = mapFilter.querySelectorAll('select');
+    const headers=[...document.querySelectorAll('.map-catalog-table th')];
+    for(const row of rows) [...row.cells].forEach((cell,i)=>cell.dataset.label=headers[i].textContent);
+    const field = (row, key) => row.querySelector('[name="'+key+'"]').value;
+    for (const kind of new Set(rows.map(r => field(r,'category')))) category.add(new Option(kind, kind));
+    function findMaps(){
+      const term=mapFilter.querySelector('input').value.trim().toLowerCase();
+      for (const r of rows) r.hidden = !(field(r,'name')+' '+field(r,'id')).toLowerCase().includes(term)
+        || Boolean(category.value && category.value!==field(r,'category') || status.value && status.value!==field(r,'status'));
+      mapFilter.querySelector('output').textContent=rows.filter(r=>!r.hidden).length+' / '+rows.length;
+    }
+    mapFilter.hidden=false;
+    mapFilter.addEventListener('input',findMaps);
+    findMaps();
   }
 
   /* ---------- 3. Civilization Catalog Auto-Fill ---------- */

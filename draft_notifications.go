@@ -46,7 +46,7 @@ func (a *app) deliverDraftDM(ctx context.Context, relay telegramRelay) error {
  LEFT JOIN settings s ON s.key='draft_reset:'||m.id AND s.value=CAST(n.requester AS TEXT)
  WHERE n.next_attempt BETWEEN 1 AND unixepoch() AND n.created>unixepoch()-86400 AND t.status='active'
  AND m.status IN ('pending','active','in_progress')
- AND (s.key IS NOT NULL OR (SELECT COUNT(*) FROM draft_readiness WHERE room_id=r.id)=1) ORDER BY n.created LIMIT 1)
+ AND (s.key IS NOT NULL OR EXISTS(SELECT 1 FROM draft_wait w WHERE w.room_id=r.id AND w.expires>unixepoch())) ORDER BY n.created LIMIT 1)
  RETURNING room_id,recipient,chat,(SELECT match_id FROM draft_rooms WHERE id=room_id),(SELECT telegram_handle FROM players WHERE id=recipient),
  (SELECT COUNT(*) FROM draft_readiness WHERE draft_readiness.room_id=draft_notifications.room_id)=1`).Scan(&room, &player, &chat, &match, &handle, &readyInvite)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -183,6 +183,7 @@ func (a *app) telegramContact(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err = relay.call(r.Context(), relayClient, "verifyPrivateChat", map[string]string{"chat": chat, "handle": strings.TrimPrefix(handle, "@"), "code": code})
 	if err != nil {
+		_, _ = a.db.Exec("DELETE FROM settings WHERE key=? AND json_extract(value,'$.code')=?", key, code)
 		log.Printf("Telegram verification: %v", err)
 		redirect(w, r, dest, "Check the chat ID, start the bot and try again.")
 		return

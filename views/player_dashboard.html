@@ -12,7 +12,7 @@
   </div>
   <dl class="player-ledger">
     <div><dt>{{tr .Lang "Tournament Elo"}}</dt><dd><bdi>{{.PlayerRecord.Player.Elo}}</bdi></dd></div>
-    <div><dt>{{tr .Lang "Wins / losses"}}</dt><dd><bdi>{{.PlayerRecord.Wins}} / {{.PlayerRecord.Losses}}</bdi></dd></div>
+    <div><dt>{{tr .Lang "Wins / losses"}}</dt><dd><bdi dir="ltr">{{.PlayerRecord.Wins}} / {{.PlayerRecord.Losses}}</bdi></dd></div>
     <div><dt>{{tr .Lang "Recorded win rate"}}</dt><dd><bdi>{{if or .PlayerRecord.Wins .PlayerRecord.Losses}}{{percent .PlayerRecord.WinRate}}{{else}}—{{end}}</bdi></dd></div>
     <div><dt>{{tr .Lang "Titles"}}</dt><dd><bdi>{{.PlayerRecord.Player.Titles}}</bdi></dd></div>
   </dl>
@@ -28,13 +28,15 @@
   <a href="/player?view=archive"{{if .ShowArchive}} aria-current="page"{{end}}>{{template "icon" "archive"}} <span>{{tr .Lang "History"}}</span>{{if .ArchiveMatches}}<bdi>{{.ArchiveMatches}}</bdi>{{end}}</a>
   <a href="/player?view=stats"{{if eq .Dashboard.Section "stats"}} aria-current="page"{{end}}>{{template "icon" "chart-no-axes-column"}} <span>{{tr .Lang "My stats"}}</span></a>
   <a href="/player?view=lineups"{{if eq .Dashboard.Section "lineups"}} aria-current="page"{{end}}>{{template "icon" "shield"}} <span>{{tr .Lang "My lineups"}}</span></a>
+  <a href="/player?view=profile"{{if eq .Dashboard.Section "profile"}} aria-current="page"{{end}}>{{template "icon" "settings"}} <span>{{tr .Lang "Account"}}</span></a>
 </nav>
 <div data-player-reset-notices aria-live="polite">{{template "player-draft-resets" .}}</div>
 {{if or (eq .Dashboard.Section "matches") .ShowArchive}}
   {{if and (not .ShowArchive) .ActiveMatches}}<p class="player-match-tally"><bdi>{{.Dashboard.Unfinished}}</bdi> {{tr .Lang "Open matches"}} · <bdi>{{.Dashboard.Finished}}</bdi> {{tr .Lang "Finished matches"}}</p>{{end}}
-  {{if .Matches}}<div class="fixture-search" data-fixture-search hidden>
+  {{if .ShowArchive}}<form class="match-filters panel"><input type="hidden" name="view" value="archive"><label>{{tr .Lang "Search all history"}}<input type="search" name="q" value="{{.Query}}" maxlength="100"></label><button>{{tr .Lang "Search"}}</button>{{if .Query}}<a href="/player?view=archive">{{tr .Lang "Clear"}}</a>{{end}}</form>
+  {{else if .Matches}}<div class="fixture-search" data-fixture-search hidden>
     <label>{{tr .Lang "Find a match on this page"}}<input type="search" data-fixture-query placeholder="{{tr .Lang "Opponent or tournament"}}" autocomplete="off"></label>
-    <output aria-live="polite" data-fixture-count data-label="{{tr .Lang "Matches"}}"></output>
+    <output aria-live="polite" data-fixture-count data-label="{{tr .Lang "Matches"}}"></output><p data-no-fixtures hidden>{{tr .Lang "No matches for this search."}} <button type="button" class="secondary compact">{{tr .Lang "Clear"}}</button></p>
   </div>{{end}}
   {{template "player-matches" .}}
 {{else if eq .Dashboard.Section "stats"}}
@@ -49,12 +51,16 @@
 {{else if eq .Dashboard.Section "profile"}}
   {{template "player-dorham-settings" .}}
 {{else}}
-  {{if .Dorham.Prompt}}{{template "player-dorham-prompt" .}}{{end}}
   {{template "player-overview" .}}
+  {{if .Dorham.Prompt}}{{template "player-dorham-prompt" .}}{{end}}
 {{end}}
 {{end}}
 
 {{define "player-draft-resets"}}
+{{range .Dashboard.Actions}}<div class="notice live-action" data-action-url="{{.URL}}">
+  <span><bdi>{{.Opponent}}</bdi> · {{tr $.Lang .Label}} <small><bdi>{{.Tournament}}</bdi></small></span>
+  <a class="button compact" href="{{.URL}}">{{tr $.Lang .Action}}</a>
+</div>{{end}}
 {{with .Dashboard.DraftResets}}
 <section class="player-reset-notices" aria-labelledby="player-reset-heading">
   <h2 id="player-reset-heading">{{template "icon" "swords"}} {{tr $.Lang "Draft reset requests"}}</h2>
@@ -87,7 +93,7 @@
     <header class="player-panel-head"><h2>{{tr .Lang "Recent results"}}</h2><a href="/player?view=stats">{{tr .Lang "My stats"}}</a></header>
     <ul class="plain-list player-recent-results">{{range .PlayerRecord.Recent}}
       <li><div class="player-fixture-title"><strong><bdi>{{.Opponent}}</bdi></strong><small><bdi>{{.Event}}</bdi>{{if .Map}} · <bdi>{{.Map}}</bdi>{{end}}</small></div>
-        {{if or .Score .Against}}<bdi class="player-recent-score">{{.Score}}–{{.Against}}</bdi>{{end}}
+        {{if or .Score .Against}}<bdi class="player-recent-score" dir="ltr">{{.Score}}–{{.Against}}</bdi>{{end}}
         <span class="player-fixture-status" data-status="{{if .Won}}win{{else}}loss{{end}}">{{if .Won}}{{tr $.Lang "Win"}}{{else}}{{tr $.Lang "Loss"}}{{end}}</span>
       </li>
     {{end}}</ul>
@@ -136,8 +142,8 @@
   <h2>{{tr .Lang "Telegram draft alerts"}}</h2>
   {{if .Dashboard.TelegramLinked}}<p>{{tr .Lang "Private chat connected. Reset requests arrive here while you are away."}}</p>{{else}}
   <p>{{tr .Lang "Start the tournament bot, then verify the private chat that matches your registered Telegram username."}}</p>
-  <form method="post" class="fields" action="/player/telegram"><label>{{tr .Lang "Numeric Telegram user ID"}}<input required name="chat" inputmode="numeric" pattern="[1-9][0-9]{0,15}" dir="ltr"></label><button name="action" value="send">{{tr .Lang "Send connection code"}}</button></form>
-  <form method="post" class="fields" action="/player/telegram"><label>{{tr .Lang "Connection code"}}<input required name="code" maxlength="8" autocomplete="one-time-code" dir="ltr"></label><button class="secondary" name="action" value="confirm">{{tr .Lang "Connect Telegram"}}</button></form>{{end}}
+  <form method="post" class="fields" action="/player/telegram"><label>{{tr .Lang "Numeric Telegram user ID"}}<small>{{tr .Lang "Use your personal Telegram ID, not your phone number or group ID."}}</small><input required name="chat" inputmode="numeric" pattern="[1-9][0-9]{0,15}" dir="ltr"></label><button name="action" value="send">{{tr .Lang "Send connection code"}}</button></form>
+  {{if .Dashboard.TelegramPending}}<form method="post" class="fields" action="/player/telegram"><label>{{tr .Lang "Connection code"}}<input required name="code" maxlength="8" autocomplete="one-time-code" dir="ltr"></label><button class="secondary" name="action" value="confirm">{{tr .Lang "Connect Telegram"}}</button></form>{{end}}{{end}}
 </section>
 <section class="panel form-panel">
   <h2>{{tr .Lang "Dorham account"}}</h2>

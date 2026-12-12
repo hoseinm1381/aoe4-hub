@@ -7,13 +7,14 @@
 <title>{{tr .Lang .Title}} · AoE4 Hub</title>
 <link rel="stylesheet" href="/static/site.css?v=draft-ready1">
 {{if eq .View "player"}}<link rel="stylesheet" href="/static/player-dashboard.css?v=3">{{end}}
-{{if and (not .Admin) .Account.Player (not .Account.MustChange)}}<script src="/static/player-dashboard.js?v=2" defer></script>{{end}}
+{{if and (not .Admin) .Account.Player (not .Account.MustChange)}}<script src="/static/player-dashboard.js?v=season12" defer></script>{{end}}
 {{if .Admin}}<link rel="stylesheet" href="/static/admin.css?v=control2">{{end}}
-<script src="/static/site.js?v=draft-art-clock1" defer></script>
-{{if .Admin}}<script src="/static/admin.js?v=control2" defer></script>{{end}}
-{{if eq .View "civshop"}}<script src="/static/draft.js?v=imperial3" defer></script>{{end}}
-{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=5" defer></script>{{end}}
-{{if eq .View "home"}}<script src="/static/home-news.js?v=2" defer></script>{{end}}
+<script src="/static/site.js?v=season12" defer></script>
+{{if .Admin}}<script src="/static/admin.js?v=season12" defer></script>{{end}}
+{{if eq .View "civshop"}}<script src="/static/draft.js?v=season12" defer></script>{{end}}
+{{if eq .View "match-draft"}}<script src="/static/match-draft.js?v=season12" defer></script>{{end}}
+<link rel="stylesheet" href="/static/season.css?v=1">
+{{if eq .View "home"}}<script src="/static/home-news.js?v=season12" defer></script>{{end}}
 </head>
 <body class="{{if .Admin}}admin{{if and .Account.ID (not .Account.MustChange)}} has-rail{{end}}{{else}}public{{end}}{{if eq .View "match-draft"}} draft-page{{end}}{{if eq .View "player"}} player-dashboard-page{{end}}">
 <a class="skip" href="#content">{{tr $.Lang "Skip to content"}}</a>
@@ -32,6 +33,7 @@
         <summary class="secondary compact" aria-label="{{tr .Lang "Open navigation"}}">{{template "icon" "menu"}} {{if .Section}}{{tr .Lang .Section}}{{else}}{{tr $.Lang "Menu"}}{{end}}</summary>
         <nav aria-label="{{if .Admin}}{{tr .Lang "Administration"}}{{else}}{{tr .Lang "Main navigation"}}{{end}}" class="nav mobile-nav">
           {{template "navigation-links" .}}
+          {{if .Admin}}<div class="mobile-preferences">{{template "header-preference-buttons" .}}</div>{{end}}
           {{if not .Admin}}<a href="/player">{{template "icon" "user-round"}}{{if .Account.Player}}<span><bdi>{{displayName .Account.Name}}</bdi></span>{{else}}{{tr $.Lang "Player dashboard"}}{{end}}</a>
           <div class="mobile-preferences">{{template "header-preference-buttons" .}}</div>
           {{if .Account.ID}}<form class="mobile-signout" method="post" action="/logout"><button class="secondary compact" type="submit">{{tr $.Lang "Sign out"}}</button></form>{{end}}{{end}}
@@ -47,7 +49,7 @@
 {{end}}
 <main id="content" class="content">
   {{if and (ne .View "player") (not .Admin) .Account.Player (not .Account.MustChange)}}<div data-player-reset-notices aria-live="polite"></div>{{end}}
-  {{if .Message}}<p class="notice" role="status">{{tr .Lang .Message}}</p>{{end}}
+  {{if .Message}}<p class="notice" data-message role="status">{{tr .Lang .Message}}</p>{{end}}
   {{if and .Problem (ne .View "match-draft")}}<p class="notice problem" role="alert">{{tr .Lang .Problem}}</p>{{end}}
   {{if eq .View "home"}}{{template "home" .}}
   {{else}}
@@ -63,7 +65,7 @@
     {{else if eq .View "elo"}}{{template "elo" .}}
     {{else if eq .View "civshop"}}{{template "civshop" .}}
     {{else if eq .View "player"}}{{template "player-dashboard" .}}
-    {{else if eq .View "admin-matches"}}{{template "match-filters" .}}{{template "editable-matches" .}}
+    {{else if eq .View "admin-matches"}}{{template "match-filters" .}}{{template "editable-matches" .}}{{template "match-pages" .}}
     {{else if eq .View "login"}}{{template "login" .}}
     {{else if eq .View "password"}}{{template "password" .}}
     {{else if eq .View "admin-home"}}{{template "admin-home" .}}
@@ -102,11 +104,11 @@
 
 {{define "login"}}<section class="panel form-panel">
 <form method="post" action="{{.Prefix}}/login" class="fields">
-  {{if .DraftReturn}}<input type="hidden" name="next" value="{{.DraftReturn}}"><p>{{tr .Lang "Sign in to enter this tournament draft."}}</p>{{end}}
+  {{if .DraftReturn}}<input type="hidden" name="next" value="{{.DraftReturn}}">{{if ne .DraftReturn "/register"}}<p>{{tr .Lang "Sign in to enter this tournament draft."}}</p>{{end}}{{end}}
   <label>{{if .Admin}}{{tr $.Lang "Username"}}{{else}}{{tr $.Lang "Player name or username"}}{{end}}<input name="user" autocomplete="username" required maxlength="100"></label>
   <label>{{if .Admin}}{{tr $.Lang "Password"}}{{else}}{{tr $.Lang "Password or legacy PIN"}}{{end}}<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
   <button type="submit">{{tr $.Lang "Sign in"}}</button>
-  {{if not .Admin}}<p class="muted">{{tr $.Lang "Returning from the old site? Use your existing player name and PIN. You’ll set a new password on your first sign-in."}}</p><a href="/register">{{tr $.Lang "Tournament registration"}}</a>{{end}}
+  {{if not .Admin}}<p>{{tr .Lang "Forgot your password? Ask a tournament admin for a temporary PIN."}}</p><p class="muted">{{tr $.Lang "Returning from the old site? Use your existing player name and PIN. You’ll set a new password on your first sign-in."}}</p><a href="/register">{{tr $.Lang "Tournament registration"}}</a>{{end}}
 </form>
 </section>{{end}}
 
@@ -125,9 +127,9 @@
 {{template "editable-matches" .}}
 {{if and .ShowArchive (gt .ArchivePages 1)}}
 <nav class="actions player-match-pages" aria-label="{{tr .Lang "Archive pages"}}">
-  {{if .ArchivePrevious}}<a class="secondary compact" href="/player?view=archive&amp;page={{.ArchivePrevious}}">{{tr .Lang "Previous page"}}</a>{{end}}
+  {{if .ArchivePrevious}}<a class="secondary compact" href="/player?view=archive&amp;page={{.ArchivePrevious}}&amp;q={{.Query}}">{{tr .Lang "Previous page"}}</a>{{end}}
   <span>{{tr .Lang "Page"}} <bdi>{{.ArchivePage}} / {{.ArchivePages}}</bdi></span>
-  {{if .ArchiveNext}}<a class="secondary compact" href="/player?view=archive&amp;page={{.ArchiveNext}}">{{tr .Lang "Next page"}}</a>{{end}}
+  {{if .ArchiveNext}}<a class="secondary compact" href="/player?view=archive&amp;page={{.ArchiveNext}}&amp;q={{.Query}}">{{tr .Lang "Next page"}}</a>{{end}}
 </nav>{{end}}
 {{end}}
 
@@ -142,8 +144,8 @@
 {{else if and .FinishedActive (not $finished)}}<h2 class="match-list-divider">{{tr $.Lang "Finished in active tournaments"}}</h2>{{$finished = true}}{{end}}
 <article class="panel match-panel" id="match-{{.ID}}" data-result-state="{{.Status}}"{{if eq .DisplayStatus "Played"}} data-played{{end}}>
   {{if .OpponentContact}}<a href="{{.OpponentContact}}" rel="noreferrer">{{tr $.Lang "Contact opponent"}} · Telegram</a>{{end}}
-  <header><div><small>{{if .EventName}}<bdi>{{.EventName}}</bdi> · {{end}}<bdi>{{.Stage}}</bdi> · <bdi>{{.Format}}</bdi></small><h2>{{if .Player1}}<bdi>{{.Player1}}</bdi>{{else}}TBD{{end}} <span class="vs">vs</span> {{if .Player2}}<bdi>{{.Player2}}</bdi>{{else}}TBD{{end}}</h2></div><span class="status">{{tr $.Lang .DisplayStatus}}</span></header>
-  {{if .Scores}}<p class="score">{{tr $.Lang "Score"}} <strong>{{.Scores}}</strong>{{if .Winner}} · {{.Winner}}{{end}}</p>{{else if .Winner}}<p>{{.Winner}}</p>{{end}}
+  <header><div><small>{{if .EventName}}<bdi>{{.EventName}}</bdi> · {{end}}<bdi>{{.Stage}}</bdi>{{if .Round}} · {{tr $.Lang "Round"}} {{.Round}}{{end}} · <bdi>{{.Format}}</bdi></small><h2>{{if .Player1}}<bdi>{{.Player1}}</bdi>{{else}}TBD{{end}} <span class="vs">vs</span> {{if .Player2}}<bdi>{{.Player2}}</bdi>{{else}}TBD{{end}}</h2></div><span class="status">{{tr $.Lang .DisplayStatus}}</span></header>
+  {{if .Scores}}<p class="score">{{tr $.Lang "Score"}} <strong dir="ltr">{{.Scores}}</strong>{{if .Winner}} · {{.Winner}}{{end}}</p>{{else if .Winner}}<p>{{.Winner}}</p>{{end}}
   {{if or .Civ1 .Civ2 .Map}}<p class="match-result-meta">
     {{if .Civ1}}<span><bdi>{{.Player1}}</bdi> · <bdi>{{tr $.Lang .Civ1}}</bdi></span>{{end}}
     {{if .Civ2}}<span><bdi>{{.Player2}}</bdi> · <bdi>{{tr $.Lang .Civ2}}</bdi></span>{{end}}
@@ -152,19 +154,17 @@
   {{if .Reports}}
   {{$fixture := .}}
   <section class="match-report-list" aria-label="{{tr $.Lang "Player reports"}}">
-    {{range .Reports}}<div><p><strong><bdi>{{.Player}}</bdi></strong> · {{tr $.Lang "Reported score"}} <bdi>{{.Score}}</bdi></p>
+    {{range .Reports}}<div><p><strong><bdi>{{.Player}}</bdi></strong> · {{tr $.Lang "Reported score"}} <bdi dir="ltr">{{.Score}}</bdi></p>
     {{if or .Civ1 .Civ2 .Map}}<p class="match-result-meta">
       {{if .Civ1}}<span><bdi>{{$fixture.Player1}}</bdi> · <bdi>{{tr $.Lang .Civ1}}</bdi></span>{{end}}
       {{if .Civ2}}<span><bdi>{{$fixture.Player2}}</bdi> · <bdi>{{tr $.Lang .Civ2}}</bdi></span>{{end}}
       {{if .Map}}<span>{{tr $.Lang "Map"}} · <bdi>{{.Map}}</bdi></span>{{end}}
     </p>{{end}}</div>{{end}}
   </section>{{end}}
-  {{if .BudgetDraft}}{{if not $.Admin}}{{if or .DraftReady (not .FinishedActive)}}<p><a class="button compact" href="{{matchDraftPath .ID}}">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a></p>{{end}}
-  {{else if and .CanReport (not .CanReset)}}<form method="post" class="actions" action="{{$.Prefix}}/match/{{.ID}}/draft/reset">
-    <button class="secondary compact" data-confirm="{{tr $.Lang "Reset this draft and release its civilization copies?"}}">{{tr $.Lang "Reset match draft"}}</button>
-  </form>{{end}}{{end}}
+  {{if .BudgetDraft}}{{if not $.Admin}}{{if or .DraftReady (not .FinishedActive)}}<p><a class="{{if .DraftReady}}secondary{{else}}button{{end}} compact" href="{{matchDraftPath .ID}}">{{template "icon" "swords"}} {{if .DraftReady}}{{tr $.Lang "View match draft"}}{{else}}{{tr $.Lang "Open match draft"}}{{end}}</a> <button type="button" class="secondary compact copy-match" data-copy-match="{{matchDraftPath .ID}}">{{tr $.Lang "Copy link"}}</button></p>{{end}}
+  {{end}}{{end}}
   {{if .CanReview}}
-  <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="actions">
+  <form action="{{matchURL $.Admin $.Prefix .ID}}{{if $.Admin}}{{$.ListQuery}}{{end}}" method="post" class="actions">
     <input type="hidden" name="revision" value="{{.ResultRevision}}">
     <button name="action" value="confirm">{{tr $.Lang "Confirm result"}}</button>
   </form>{{end}}
@@ -174,10 +174,10 @@
   </form>{{end}}
   {{if or .CanEditDetails (and (not $.ShowArchive) .CanReport (or $.Admin (not .BudgetDraft) .DraftReady))}}
   {{$match := .}}
-  <details class="match-result-editor"{{if eq $.ResultFocus .ID}} open{{end}}>
+  <details class="match-result-editor"{{if and (eq $.ResultFocus .ID) (not .CanReview) (not (and $.Message .Reports))}} open{{end}}>
     <summary>{{if .CanEditDetails}}{{tr $.Lang "Edit civilizations and map"}}{{else if $.Admin}}{{if eq .Status "settled"}}{{tr $.Lang "Edit result"}}{{else}}{{tr $.Lang "Enter and settle result"}}{{end}}
       {{else if .HasFormScore}}{{tr $.Lang "Edit my report"}}{{else if .Reports}}{{tr $.Lang "Submit my own result"}}{{else}}{{tr $.Lang "Report result"}}{{end}}</summary>
-    <form action="{{matchURL $.Admin $.Prefix .ID}}" method="post" class="fields">
+    <form action="{{matchURL $.Admin $.Prefix .ID}}{{if $.Admin}}{{$.ListQuery}}{{end}}" method="post" class="fields">
       {{if $.MatchEvent}}<input type="hidden" name="event" value="{{$.MatchEvent}}">{{end}}
       {{if not .CanEditDetails}}
       {{if eq .Format "BO1"}}
@@ -211,8 +211,10 @@
   {{if and $.Admin $.BotReady .CanReport (ne .Status "settled")}}<form action="{{matchURL true $.Prefix .ID}}/poll" method="post" class="actions">
     <button class="secondary compact" type="submit" data-confirm="Publish this prediction poll in the configured Telegram chat?">{{template "icon" "send"}} {{tr $.Lang "Publish Telegram poll"}}</button>
   </form>{{end}}
-  {{if and $.Admin .CanReport}}<form action="{{$.Prefix}}/match/{{.ID}}" method="post" class="actions">
+  {{if and $.Admin .CanReport}}<form action="{{$.Prefix}}/match/{{.ID}}{{$.ListQuery}}" method="post" class="actions">
     {{if $.MatchEvent}}<input type="hidden" name="event" value="{{$.MatchEvent}}">{{end}}
+    <details class="repair"><summary>{{tr $.Lang "Correct or reset match"}} · <bdi>{{.Player1}}</bdi> / <bdi>{{.Player2}}</bdi></summary>
+    {{if and .BudgetDraft .CanReport (not .CanReset)}}<button class="secondary compact" formaction="{{$.Prefix}}/match/{{.ID}}/draft/reset{{$.ListQuery}}" data-confirm="{{tr $.Lang "Reset this draft and release its civilization copies?"}}">{{tr $.Lang "Reset match draft"}}</button>{{end}}
     {{if .CanReset}}<button class="secondary compact" name="action" value="reset" data-confirm="{{tr $.Lang "Clear the result and return this match to pending? The draft is kept."}}">{{tr $.Lang "Return to pending"}}</button>{{end}}
     <button class="secondary compact" name="action" value="reset_match" data-confirm="{{tr $.Lang "Clear this match's result and draft so it can be played again?"}}">{{tr $.Lang "Reset match and draft"}}</button>
     {{if ne .DisplayStatus "Unplayed"}}
@@ -220,7 +222,7 @@
       <summary>{{tr $.Lang "Close without a result"}}</summary>
       <p class="muted">{{tr $.Lang "Use this when the match will not be played. It leaves the pending list."}}</p>
       <button class="secondary compact" name="action" value="unplayed" data-confirm="{{tr $.Lang "Close this match without a result and remove it from pending matches?"}}">{{tr $.Lang "Confirm closure"}}</button>
-    </details>{{end}}
+    </details>{{end}}</details>
   </form>{{end}}
 </article>
 {{end}}

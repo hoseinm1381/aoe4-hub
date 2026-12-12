@@ -1,4 +1,12 @@
 {{define "home"}}
+{{if .Matches}}<section class="hero returning">
+<div class="hero-copy"><p class="eyebrow">{{tr .Lang "My matches"}}</p>
+{{with index .Matches 0}}<h1><bdi>{{if eq $.Account.Player .First}}{{.Player2}}{{else}}{{.Player1}}{{end}}</bdi></h1>
+<p><bdi>{{.EventName}}</bdi>{{if .Round}} · {{tr $.Lang "Round"}} {{.Round}}{{end}} · <bdi>{{.Format}}</bdi></p>
+<div class="actions">{{if and .BudgetDraft .CanReport (not .DraftReady)}}<a class="button" href="{{matchDraftPath .ID}}">{{tr $.Lang "Open match draft"}}</a>{{else}}<a class="button" href="/player?result={{.ID}}#match-{{.ID}}">{{if .CanReview}}{{tr $.Lang "Review result"}}{{else if and .CanReport (not .Reports)}}{{tr $.Lang "Report result"}}{{else}}{{tr $.Lang "View match"}}{{end}}</a>{{end}}
+<a class="secondary" href="/player?view=matches">{{tr $.Lang "All my matches"}}</a></div>{{end}}</div>
+<div class="event-brief">{{with index .HomeNews 0}}<span class="status">{{tr $.Lang .Status}}</span><a href="{{.URL}}">{{tr $.Lang .Action}}</a>{{end}}</div>
+</section>{{else}}
 <section class="hero">
 <div class="hero-copy">
   <p class="eyebrow">👑 {{tr $.Lang "Persian AoE4 community"}}</p>
@@ -21,6 +29,7 @@
 </div>
 </section>
 
+{{end}}
 {{template "home-news" .}}
 
 {{template "cards" .}}
@@ -81,15 +90,18 @@
 {{else if eq .Event.Kind "custom"}}
   {{if not .Event.Winner}}<p class="panel">{{tr .Lang "Custom event"}}</p>{{end}}
 {{else if .Event.BracketVisible}}
-{{if .Standings}}<section class="panel"><h2>🏆 {{tr $.Lang "Standings"}}</h2><div class="table-wrap" tabindex="0" role="region" aria-label="{{tr $.Lang "Standings"}}"><table>
+<a class="secondary compact jump-games" href="#fixtures">{{tr .Lang "Jump to matches"}}</a>{{if .Standings}}<section class="panel standings"><h2>🏆 {{tr $.Lang "Standings"}}</h2><div class="table-wrap" tabindex="0" role="region" aria-label="{{tr $.Lang "Standings"}}"><table>
 <thead><tr><th scope="col">{{tr $.Lang "Stage"}}</th><th scope="col">{{tr $.Lang "Player"}}</th><th scope="col">{{tr $.Lang "Wins"}}</th><th scope="col">{{tr $.Lang "Losses"}}</th><th scope="col">{{tr $.Lang "Game difference"}}</th></tr></thead>
 <tbody>{{range .Standings}}<tr><td>{{.Stage}}</td><td>{{.Name}}</td><td>{{.Wins}}</td><td>{{.Losses}}</td><td>{{.Difference}}</td></tr>{{end}}</tbody>
 </table></div></section>{{end}}
-<section class="section"><h2>⚔️ {{tr $.Lang "Matches"}}</h2>
-{{if .StageNames}}<form method="get" action="/tournaments" class="panel match-filters">
+<section class="section" id="fixtures"><h2>⚔️ {{tr $.Lang "Matches"}}</h2>
+{{if .StageNames}}<form method="get" action="/tournaments#fixtures" class="panel match-filters">
   <input type="hidden" name="event" value="{{.Event.ID}}">
+  <label>{{tr .Lang "Search player names"}}<input type="search" name="q" value="{{.Query}}" maxlength="100"></label>
+  {{if .Rounds}}<label>{{tr .Lang "Round"}}<select name="round"><option value="">{{tr .Lang "All"}}</option>{{range .Rounds}}<option{{if eq (printf "%d" .) $.RoundFilter}} selected{{end}}>{{.}}</option>{{end}}</select></label>{{end}}
   <label>{{tr .Lang "Stage"}}<select name="stage"><option value="">{{tr .Lang "All stages"}}</option>{{range .StageNames}}<option{{if eq . $.StageFilter}} selected{{end}}>{{.}}</option>{{end}}</select></label>
   <label>{{tr .Lang "Match status"}}<select name="results"><option value="">{{tr .Lang "All results"}}</option>
+    {{if .Account.Player}}<option value="mine"{{if eq .MatchFilter "mine"}} selected{{end}}>{{tr .Lang "My matches"}}</option>{{end}}{{if .Event.BudgetDraft}}<option value="live"{{if eq .MatchFilter "live"}} selected{{end}}>{{tr .Lang "Live draft"}}</option>{{end}}
     <option value="played"{{if eq .MatchFilter "played"}} selected{{end}}>{{tr .Lang "Played"}}</option>
     <option value="pending"{{if eq .MatchFilter "pending"}} selected{{end}}>{{tr .Lang "Pending matches"}}</option>
   </select></label>
@@ -97,13 +109,13 @@
 </form>{{end}}
 {{if .Stages}}<div class="bracket">{{range .Stages}}{{template "bracket-round" .}}{{end}}</div>{{end}}
 {{if .PlayedStages}}<h3>{{tr .Lang "Finished in active tournaments"}}</h3><div class="bracket">{{range .PlayedStages}}{{template "bracket-round" .}}{{end}}</div>{{end}}
-{{if not (or .Stages .PlayedStages)}}<p class="muted">{{tr $.Lang "No matches have been recorded for this tournament."}}</p>{{end}}</section>
+{{if not (or .Stages .PlayedStages)}}<p class="muted">{{if or .MatchFilter .Query .RoundFilter .StageFilter}}{{tr $.Lang "No matches for this filter."}}{{else}}{{tr $.Lang "No matches have been recorded for this tournament."}}{{end}}</p>{{end}}</section>
 {{else}}<p class="panel">{{tr .Lang "Fixtures have not been published yet."}}</p>{{end}}
 {{end}}
 
 {{define "bracket-round"}}<section class="panel round"><h3>{{.Name}}</h3>
 {{range .Rows}}<div class="fixture"><div><strong>{{if .Player1}}{{.Player1}}{{else}}TBD{{end}}</strong><span class="vs">vs</span><strong>{{if .Player2}}{{.Player2}}{{else}}TBD{{end}}</strong></div>
-<div><span{{if eq .DisplayStatus "Played"}} class="played-fixture-status"{{end}}>{{.Format}} · {{tr $.Lang .DisplayStatus}}</span>{{if .Scores}}<strong>{{.Scores}}</strong>{{else if .Winner}}<strong>{{.Winner}}</strong>{{end}}{{if .BudgetDraft}}<a class="secondary compact" href="/match/{{.ID}}/draft">{{tr $.Lang "Watch draft"}}</a>{{end}}</div></div>{{end}}</section>{{end}}
+<div><span{{if eq .DisplayStatus "Played"}} class="played-fixture-status"{{end}}>{{.Format}} · {{tr $.Lang .DisplayStatus}}</span>{{if .Scores}}<strong dir="ltr">{{.Scores}}</strong>{{else if .Winner}}<strong>{{.Winner}}</strong>{{end}}{{if .BudgetDraft}}<a class="secondary compact" href="/match/{{.ID}}/draft">{{tr $.Lang .DraftLabel}}</a>{{end}}</div></div>{{end}}</section>{{end}}
 
 {{define "register"}}
 <div class="split">
@@ -112,7 +124,7 @@
 {{if eq .SignupStatus "approved"}}<p class="notice" role="status">{{tr .Lang "You're already registered and approved for this event."}}</p>
 {{else if eq .SignupStatus "pending"}}<p class="notice" role="status">{{tr .Lang "Your registration is awaiting admin review."}}</p>
 {{else}}
-{{if not .Account.Player}}<p>{{tr $.Lang "Already a player?"}} <a href="/login">{{tr $.Lang "Sign in with your player name and password or legacy PIN."}}</a></p>{{end}}
+{{if not .Account.Player}}<p>{{tr $.Lang "Already a player?"}} <a href="/login?next=%2Fregister">{{tr $.Lang "Sign in with your player name and password or legacy PIN."}}</a></p>{{end}}
 <form method="post" action="/register" class="fields">
 <input type="hidden" name="signup_scope" value="{{.SignupScope}}">
 <label>{{tr $.Lang "In-game name"}}<input required name="name" minlength="2" maxlength="80" value="{{.Signup.Name}}"{{if .Account.Player}} readonly{{else}} autocomplete="username"{{end}}></label>

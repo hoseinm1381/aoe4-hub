@@ -1,14 +1,14 @@
 {{define "admin-players"}}
 <div class="admin-toolbar">
   <form method="get" class="panel search admin-search-panel">
-    <label>{{tr $.Lang "Search"}} <input type="search" name="q" value="{{.Query}}" data-live-card-filter placeholder="Filter by name, ID, or Telegram..."></label>
+    <label>{{tr $.Lang "Search"}} <input type="search" name="q" value="{{.Query}}" data-live-card-filter placeholder="{{tr .Lang "Filter by name, ID, or Telegram..."}}"></label>
     <button class="secondary" type="submit">{{template "icon" "search"}} {{tr $.Lang "Search"}}</button>
   </form>
 </div>
 {{range .Tables}}
 <div class="event-grid" data-live-card-grid>
 {{range .Rows}}
-  <article class="panel event-admin admin-player-card" data-live-card>
+  <article class="panel event-admin admin-player-card" data-live-card data-search="{{index . 1}} {{index . 2}} {{index . 3}}">
     <div class="meta">
       <span class="status status-{{index . 5}}">{{tr $.Lang (index . 5)}}</span>
       <span class="admin-elo-chip">⚔️ {{index . 4}}</span>

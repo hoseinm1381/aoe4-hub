@@ -43,12 +43,20 @@
     }
     const label = turn?.querySelector("h2")?.textContent;
     document.title = label ? label + " · " + baseTitle : baseTitle;
+    if (key && key !== previousTurn && !civs && !document.hidden) {
+      requestAnimationFrame(() => {
+        const first=panel.querySelector('.draft-map-tile:enabled');
+        if (first && (first.getBoundingClientRect().bottom > innerHeight - 60 || first.getBoundingClientRect().top < 152)) {
+          first.scrollIntoView({block:'center',behavior:'instant'});
+        }
+      });
+    }
     if (key !== previousTurn && toast) {
       clearTimeout(hideToast);
       toast.hidden = !key;
       if (key) {
-        toast.querySelector("[role=status]").textContent = label + " · " + turn.querySelector("p").textContent;
-        hideToast = setTimeout(() => { toast.hidden = true; }, 6500);
+        toast.querySelector("[role=status]").textContent = turn.querySelector("p").textContent;
+        hideToast = setTimeout(() => { toast.hidden = true; }, 3500);
       }
     }
     previousTurn = key;
@@ -56,6 +64,9 @@
   }
 
   function preparePanel() {
+    const clock=panel.querySelector('[data-clock]');
+    if (clock && toast) clock.append(toast);
+    else if (toast) panel.after(toast);
     for (const field of panel.querySelectorAll("[data-copy-field] input")) {
       if (field.hasAttribute("data-draft-invite")) field.value = new URL(field.value, location.origin).href;
       field.addEventListener("focus", () => field.select());

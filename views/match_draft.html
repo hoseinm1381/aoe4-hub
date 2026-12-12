@@ -61,11 +61,11 @@
     <div class="draft-captain"><small>{{tr $.Lang "Guest"}}{{if and (not .Solo) (eq .Side 2)}} · {{tr $.Lang "You"}}{{end}}</small><strong><bdi>{{if .Practice}}{{tr $.Lang .Second}}{{else}}{{.Second}}{{end}}</bdi></strong>{{if .Lobby}}<span class="draft-ready-status" data-ready="{{index .LobbyReady 1}}">{{if index .LobbyReady 1}}✓ {{tr $.Lang "Ready status"}}{{else}}{{tr $.Lang "Not ready"}}{{end}}</span>{{end}}</div>
   </div>
   {{if .Lobby}}<div class="draft-callout" data-draft-lobby>
-    <div><h2 tabindex="-1" data-lobby-heading>{{tr $.Lang "Get ready to draft"}}</h2>
-      <p>{{tr $.Lang "The 30-second timer starts when both players are ready."}}</p></div>
-    {{if .CanReady}}<form method="post" action="{{.URL}}">
+    <div><h2 tabindex="-1" data-lobby-heading>{{if .CanCancel}}{{tr $.Lang "Waiting for your opponent"}}{{else}}{{tr $.Lang "Get ready to draft"}}{{end}}</h2>
+      <p>{{if .CanCancel}}{{tr $.Lang "Keep this tab visible. Ready expires after 10 seconds away."}}{{else}}{{tr $.Lang "The 30-second timer starts when both players are ready."}}{{end}}</p></div>
+    {{if or .CanReady .CanCancel}}<form method="post" action="{{.URL}}">
       <input type="hidden" name="room" value="{{.RoomID}}">
-      <button name="action" value="ready">{{tr $.Lang "Ready"}}</button>
+      {{if .CanCancel}}<button class="secondary" name="action" value="unready">{{tr $.Lang "Cancel ready"}}</button>{{else}}<button name="action" value="ready">{{tr $.Lang "Ready"}}</button>{{end}}
     </form>{{end}}
   </div>{{end}}
   {{if and .Official (not .Observer)}}
@@ -143,7 +143,7 @@
     <input type="hidden" name="action" value="pick"><input type="hidden" name="room" value="{{.RoomID}}">
     {{range .Civs}}<button name="choice" value="{{.Name}}" class="draft-inventory-card" data-stock-state="{{if .Remaining}}available{{else}}spent{{end}}" data-confirm="{{tr $.Lang "Lock in this civilization?"}}" {{if or (not $.MatchDraft.CanPick) (not .Remaining)}}disabled{{end}}>
       {{if .Flag}}<img src="{{.Flag}}" width="68" height="48" alt="" loading="lazy">{{end}}<strong><bdi>{{tr $.Lang .Name}}</bdi></strong>
-      {{if $.MatchDraft.Official}}<small>{{if .Remaining}}{{.Remaining}} / {{.Purchased}} {{tr $.Lang "copies left"}}{{else}}{{tr $.Lang "Out of copies"}}{{end}}</small>{{end}}
+      {{if $.MatchDraft.Official}}<small>{{if .Remaining}}{{if eq $.Lang "fa"}}{{.Remaining}} از {{.Purchased}} نسخه باقی مانده{{else}}<bdi dir="ltr">{{.Remaining}} / {{.Purchased}}</bdi> copies left{{end}}{{else}}{{tr $.Lang "Out of copies"}}{{end}}</small>{{end}}
     </button>{{end}}
   </form>{{else if and .Official .CanPick}}<p class="notice problem">{{tr $.Lang "No tournament lineup is available. Contact an admin."}}</p>{{end}}
   {{end}}
@@ -166,7 +166,7 @@
 <section class="panel player-inventory">
   <div class="section-head"><div><h2>{{tr $.Lang "Your tournament civilization lineup"}}</h2><p class="muted"><bdi>{{.Name}}</bdi> · {{tr $.Lang "Each locked pick uses one copy for the league."}}</p></div></div>
   <div class="draft-inventory">{{range .Civs}}<div class="draft-inventory-card{{if not .Remaining}} exhausted{{end}}">
-    {{if .Flag}}<img src="{{.Flag}}" width="68" height="48" alt="" loading="lazy">{{end}}<strong><bdi>{{tr $.Lang .Name}}</bdi></strong><small>{{.Remaining}} / {{.Purchased}} {{tr $.Lang "copies left"}}</small>
+    {{if .Flag}}<img src="{{.Flag}}" width="68" height="48" alt="" loading="lazy">{{end}}<strong><bdi>{{tr $.Lang .Name}}</bdi></strong><small>{{if eq $.Lang "fa"}}{{.Remaining}} از {{.Purchased}} نسخه باقی مانده{{else}}<bdi dir="ltr">{{.Remaining}} / {{.Purchased}}</bdi> copies left{{end}}</small>
   </div>{{end}}</div>
 </section>
 {{end}}{{end}}

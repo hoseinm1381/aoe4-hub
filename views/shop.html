@@ -15,7 +15,7 @@
     {{else}}<img src="{{coinFace false}}" width="108" height="108" alt="">{{end}}
   </div>
 </header>
-<form method="post" action="/civ-shop" class="draft-workbench" data-cart data-coin="{{coinFace false}}">
+<form method="post" action="/civ-shop" class="draft-workbench" data-cart data-owner="{{.Account.Player}}" data-coin="{{coinFace false}}">
   <input type="hidden" name="draft_scope" value="{{.DraftScope}}">
   <a href="#draft-summary" class="draft-mobile-total" data-mobile-tally hidden>
     <img src="{{coinFace false}}" width="22" height="22" alt="">
@@ -29,7 +29,7 @@
       <label data-custom-label hidden>{{tr .Lang "Practice coins"}}<input type="number" min="1" max="999" value="20" data-custom></label>
       <label data-minimum-label hidden>{{tr .Lang "Practice target"}}<input type="number" min="1" max="250" value="5" data-minimum></label>
       <label data-draft-enhanced hidden>{{tr .Lang "Civilization"}} <input type="search" data-civ-search placeholder="{{tr .Lang "Search by name"}}"></label>
-      <label data-draft-enhanced hidden>{{tr .Lang "Tier"}}<select data-civ-tier>
+      <label class="tier-selector" data-draft-enhanced hidden>{{tr .Lang "Tier"}}<select data-civ-tier>
         <option value="">{{tr .Lang "All tiers"}}</option><option>S</option><option>A</option><option>B</option><option>C</option><option>D</option>
       </select></label>
       <div class="tier-pills" data-draft-enhanced hidden role="group" aria-label="{{tr .Lang "Tier"}}">
@@ -41,6 +41,7 @@
         <button type="button" class="tier-pill" data-pill-tier="D" aria-pressed="false">🌿 D</button>
       </div>
     </div>
+    <label class="affordable-only" hidden><input type="checkbox" data-affordable> {{tr .Lang "Affordable only"}}</label>
     <p class="muted" data-civ-empty hidden>{{tr .Lang "No civilizations match those filters."}}</p>
     <div class="civ-grid">{{range .Civs}}{{if .Cost}}
       <article class="civ-tile" data-civ-card data-name="{{.Name}}" data-display-name="{{tr $.Lang .Name}}" data-tier="{{.Tier}}">

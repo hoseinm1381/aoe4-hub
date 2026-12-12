@@ -28,7 +28,12 @@ function setupDraft(form) {
     };
   });
   const shop = {seed: seed.value, budget: 0, cap: 5, goal: 5, spent: 0, count: 0};
-  const storageKey = 'aoe4.civ-shop.draft.v1';
+  const storageKey = 'aoe4.civ-shop.draft.v2:' + JSON.stringify([form.dataset.owner, form.elements.draft_scope.value]);
+  const temporary = storageKey + ':session';
+  const affordableOnly = $('affordable');
+  affordableOnly.closest('label').hidden = false;
+  affordableOnly.addEventListener('change', filter);
+  let initialized = false;
   let lineup = [];
   let copyText = '';
   let wasFull = false;
@@ -71,7 +76,7 @@ function setupDraft(form) {
     let visible = 0;
     for (const card of cards) {
       const matchesName = card.name.toLowerCase().includes(query) || card.display.toLowerCase().includes(query);
-      card.element.hidden = !matchesName || (tier.value !== '' && tier.value !== card.tier);
+      card.element.hidden = (affordableOnly.checked && card.more.disabled) || !matchesName || (tier.value !== '' && tier.value !== card.tier);
       if (!card.element.hidden) visible++;
     }
     $('civ-empty').hidden = visible > 0;
@@ -123,6 +128,8 @@ function setupDraft(form) {
       card.element.classList.toggle('has-picks', card.qty > 0);
       card.element.dataset.affordable = String(canAdd);
       card.more.disabled = !canAdd;
+      card.more.title = canAdd ? '' : slotsFull ? say('Lineup full', 'ترکیب کامل است') :
+        card.qty >= 10 ? say('Copy limit reached','حداکثر تعداد نسخه') : say('Not enough coins','سکه کافی نیست');
       card.less.disabled = card.qty === 0;
       card.input.max = String(maxCopies(card));
       card.price.textContent = number.format(price);
@@ -165,9 +172,20 @@ function setupDraft(form) {
     }));
     for (const button of [copy, imageExport, saveLocal]) button.disabled = !lineup.length;
     if (save) save.disabled = practice || shop.count !== shop.cap;
+    if (initialized) storePreview();
+    filter();
     copyText = [say('AoE4 Hub · Civ Shop', 'AoE4 Hub · فروشگاه تمدن'),
       seed.selectedOptions[0].textContent.trim() + ' · ' + shop.spent + '/' + shop.budget,
       ...lineup.map((card) => card.display + ' ×' + card.qty)].join('\n');
+  }
+
+  function storePreview() {
+    try {
+      sessionStorage.setItem(temporary, JSON.stringify({
+        seed:shop.seed, budget:shop.budget, goal:shop.goal,
+        picks:Object.fromEntries(lineup.map(c=>[c.name,c.qty]))
+      }));
+    } catch { /* Manual save and image export still work. */ }
   }
 
   function restoreDraft(saved) {
@@ -294,7 +312,8 @@ function setupDraft(form) {
   });
   loadLocal.addEventListener('click', () => {
     try {
-      const loaded = restoreDraft(JSON.parse(localStorage.getItem(storageKey)));
+      const saved = localStorage.getItem(storageKey) || localStorage.getItem('aoe4.civ-shop.draft.v1');
+      const loaded = restoreDraft(JSON.parse(saved));
       if (loaded === 'restored') {
         fx().play('coin');
         shareStatus.textContent = say('Local draft loaded.', 'ترکیب ذخیره‌شده بارگذاری شد.');
@@ -331,9 +350,17 @@ function setupDraft(form) {
       imageExport.disabled = !lineup.length;
     }
   });
-  try { loadLocal.disabled = !localStorage.getItem(storageKey); } catch { loadLocal.disabled = true; }
+  try { loadLocal.disabled = !localStorage.getItem(storageKey) && !localStorage.getItem("aoe4.civ-shop.draft.v1"); } catch { loadLocal.disabled = true; }
   mobile.hidden = false;
-  restoreDraft({seed: seed.value, picks: Object.fromEntries(cards.map((card) => [card.name, Number(card.input.value) || 0]))});
+  let preview;
+  try { preview=JSON.parse(sessionStorage.getItem(temporary)); } catch {}
+  if (!preview || !restoreDraft(preview)) {
+    restoreDraft({seed: seed.value, picks: Object.fromEntries(cards.map((card) => [card.name, Number(card.input.value) || 0]))});
+  } else if (!shareStatus.textContent) {
+    shareStatus.textContent=say('Local preview restored. Not submitted.', 'پیش‌نویس این تب بازیابی شد. ثبت رسمی نشده است.');
+  }
+  initialized = true;
+  form.addEventListener('submit', () => {try { sessionStorage.removeItem(temporary); } catch {} });
 }
 
 async function draftImage(shop, lineup, coinPath, fa) {

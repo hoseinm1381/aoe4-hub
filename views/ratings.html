@@ -59,6 +59,7 @@
   <p>{{.StatMatches}} {{tr .Lang "recorded tournament results"}}</p></div>
   <img src="/static/icons/trophy.png" width="90" height="90" alt="">
 </section>
+<nav class="hub-tabs"><a href="#champions">{{tr .Lang "Tournament champions"}}</a><a href="#civ-results">{{tr .Lang "Civilizations"}}</a><a href="#map-results">{{tr .Lang "Maps"}}</a></nav>
 <section class="section" id="champions">
   <div class="section-head"><h2>{{tr .Lang "Tournament champions"}}</h2><a href="/tournaments">{{tr .Lang "Tournament archive"}}</a></div>
   <div class="event-grid">
@@ -82,7 +83,7 @@
       <small>{{.Recorded}} {{tr $.Lang "picks"}} · {{if .Decided}}<bdi>{{percent .WinRate}}</bdi> {{tr $.Lang "win rate"}} ({{.Decided}} {{tr $.Lang "known results"}}){{else}}{{tr $.Lang "Win rate unavailable"}}{{end}}</small></div></li>{{end}}</ul>
     {{else}}<p class="muted">{{tr .Lang "No civilization picks were recorded for these results."}}</p>{{end}}
   </section>
-  <section class="panel"><h2>{{tr .Lang "Maps in tournament results"}}</h2>
+  <section class="panel" id="map-results"><h2>{{tr .Lang "Maps in tournament results"}}</h2>
     {{if .MapStatistics}}<ul class="plain-list visual-stats">{{range .MapStatistics}}<li>
       {{if mapImage .Name}}{{template "map-art" .Name}}{{else}}{{template "icon" "shield"}}{{end}}<div><strong><bdi>{{.Name}}</bdi></strong>
       <progress value="{{.Recorded}}" max="{{$.StatMatches}}" aria-label="{{tr $.Lang "Recorded results"}}"></progress></div><bdi>{{.Recorded}}</bdi>

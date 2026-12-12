@@ -34,6 +34,19 @@ func (a *app) home(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, false, err)
 		return
 	}
+	if p.Account.Player > 0 && !p.Account.MustChange {
+		player := p.Account.Player
+		upcoming, err := queryMatches(a.db, playerFixtureScope+" AND "+playerActiveFixtures+" AND NOT "+finishedMatchSQL+
+			" ORDER BY coalesce(m.status='waiting_confirmation' AND m.reported_by<>?,0) DESC,m.round_no,m.rowid LIMIT 1", player, player, player)
+		if err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
+		if err := a.loadFixtureCards(&p, upcoming); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
+	}
 	p.HomeNews = homeNews(events, signup, closedSignup)
 	queries := []struct{ label, href, query string }{
 		{"Community members", "/leaderboard", "SELECT count(*) FROM players"},
@@ -116,6 +129,31 @@ func (a *app) loadPublicBracket(p *page, r *http.Request) error {
 		return err
 	}
 	p.Standings = groupStandings(matches)
+	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
+	p.RoundFilter = r.URL.Query().Get("round")
+	ready := map[string]string{}
+	if p.Event.BudgetDraft {
+		rows, err := a.db.QueryContext(r.Context(), `SELECT m.id,CASE
+          WHEN (SELECT count(*) FROM draft_moves WHERE room_id=r.id AND phase='civ')=2 THEN 'View match draft'
+          WHEN EXISTS(SELECT 1 FROM draft_clocks WHERE room_id=r.id) THEN 'Live draft'
+          ELSE 'Draft lobby' END
+          FROM matches m LEFT JOIN draft_rooms r ON r.match_id=m.id WHERE m.tournament_id=?`, p.Event.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, label string
+			if err := rows.Scan(&id, &label); err != nil {
+				return err
+			}
+			ready[id] = label
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	seenRounds := map[int]bool{}
 	p.StageFilter = r.URL.Query().Get("stage")
 	p.MatchFilter = r.URL.Query().Get("results")
 	seenStages := map[string]bool{}
@@ -123,6 +161,14 @@ func (a *app) loadPublicBracket(p *page, r *http.Request) error {
 		if !seenStages[m.Stage] {
 			seenStages[m.Stage] = true
 			p.StageNames = append(p.StageNames, m.Stage)
+		}
+		if m.Round > 0 && !seenRounds[m.Round] {
+			p.Rounds = append(p.Rounds, m.Round)
+			seenRounds[m.Round] = true
+		}
+		if p.RoundFilter != "" && strconv.Itoa(m.Round) != p.RoundFilter || p.Query != "" && !strings.Contains(strings.ToLower(m.Player1+" "+m.Player2), strings.ToLower(p.Query)) ||
+			p.MatchFilter == "mine" && !m.participant(p.Account.Player) || p.MatchFilter == "live" && ready[m.ID] != "Live draft" {
+			continue
 		}
 		played := m.Winner != "" && !strings.EqualFold(m.Winner, "Unplayed")
 		if (p.StageFilter != "" && p.StageFilter != m.Stage) ||
@@ -146,6 +192,12 @@ func (a *app) loadPublicBracket(p *page, r *http.Request) error {
 		view := presentMatch(m, account{})
 		view.BudgetDraft = p.Event.BudgetDraft && m.Format == "BO1" && m.First > 0 && m.Second > 0 &&
 			(m.EventStatus == "active" || p.Event.finished())
+		view.DraftLabel = ready[m.ID]
+		if view.DraftLabel == "" || m.finished() {
+			view.DraftLabel = "View match draft"
+		} else if m.participant(p.Account.Player) && draftMoveOpen(m) && ready[m.ID] != "View match draft" {
+			view.DraftLabel = "Open match draft"
+		}
 		(*stages)[last].Rows = append((*stages)[last].Rows, view)
 	}
 	return nil
@@ -155,10 +207,9 @@ func (a *app) leaderboard(w http.ResponseWriter, r *http.Request) {
 	p := a.base(r, "Player records", "player-ranks", false)
 	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	p.PlayerSort = r.URL.Query().Get("sort")
-	rows, err := a.db.Query(`SELECT id,name,elo,matches_played,tournaments_won,pc_1v1
-		FROM players WHERE instr(name_key,?)>0
-		ORDER BY CASE WHEN ?='titles' THEN tournaments_won END DESC,elo DESC,tournaments_won DESC,name LIMIT 200`,
-		nameKey(p.Query), p.PlayerSort)
+	rows, err := a.db.Query(`SELECT id,name,elo,matches_played,tournaments_won,pc_1v1,pos FROM (
+        SELECT *,row_number() OVER (ORDER BY CASE WHEN ?='titles' THEN tournaments_won END DESC,elo DESC,tournaments_won DESC,name,id) pos
+        FROM players) WHERE instr(name_key,?)>0 ORDER BY pos LIMIT 200`, p.PlayerSort, nameKey(p.Query))
 	if err != nil {
 		a.fail(w, r, false, err)
 		return
@@ -166,7 +217,7 @@ func (a *app) leaderboard(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	for rows.Next() {
 		var player rankedPlayer
-		if err := rows.Scan(&player.ID, &player.Name, &player.Elo, &player.Matches, &player.Titles, &player.Ranked); err != nil {
+		if err := rows.Scan(&player.ID, &player.Name, &player.Elo, &player.Matches, &player.Titles, &player.Ranked, &player.Position); err != nil {
 			a.fail(w, r, false, err)
 			return
 		}
@@ -323,6 +374,15 @@ func (a *app) dashboardMatches(p *page, pageNumber string) ([]matchState, error)
 	if !p.ShowArchive {
 		return queryMatches(a.db, playerFixtureScope+" AND "+playerActiveFixtures+" ORDER BY "+finishedMatchSQL+",(m.id=?) DESC,t.name,m.round_no,m.rowid", player, player, p.ResultFocus)
 	}
+	scope := playerFixtureScope + " AND NOT (" + playerActiveFixtures + ")"
+	args := []any{player, player}
+	if p.Query != "" {
+		scope += " AND instr(lower(m.player1||' '||m.player2||' '||coalesce(t.name,'')),lower(?))>0"
+		args = append(args, p.Query)
+		if err := a.db.QueryRow("SELECT count(*) FROM matches m LEFT JOIN tournaments t ON t.id=m.tournament_id"+scope, args...).Scan(&p.ArchiveMatches); err != nil {
+			return nil, err
+		}
+	}
 	p.ArchivePages = max(1, (p.ArchiveMatches+pageSize-1)/pageSize)
 	current, _ := strconv.Atoi(pageNumber)
 	p.ArchivePage = min(max(1, current), p.ArchivePages)
@@ -333,7 +393,7 @@ func (a *app) dashboardMatches(p *page, pageNumber string) ([]matchState, error)
 		p.ArchiveNext = p.ArchivePage + 1
 	}
 	const ordered = " ORDER BY COALESCE(NULLIF(m.settled_at,''),NULLIF(t.ends,''),t.starts,'') DESC,m.rowid DESC LIMIT ? OFFSET ?"
-	return queryMatches(a.db, playerFixtureScope+" AND NOT ("+playerActiveFixtures+")"+ordered, player, player, pageSize, (p.ArchivePage-1)*pageSize)
+	return queryMatches(a.db, scope+ordered, append(args, pageSize, (p.ArchivePage-1)*pageSize)...)
 }
 
 func resultFrom(r *http.Request) resultReport {

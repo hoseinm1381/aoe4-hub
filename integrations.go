@@ -81,7 +81,7 @@ func (p worldProfile) ranked() [5]int {
 }
 
 func syncWorld(db *sql.DB) error {
-	rows, err := db.Query("SELECT id,world_id FROM players WHERE world_id IS NOT NULL ORDER BY id")
+	rows, err := db.Query("SELECT id,world_digits(world_id) FROM players WHERE world_id IS NOT NULL ORDER BY id")
 	if err != nil {
 		return err
 	}

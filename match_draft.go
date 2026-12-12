@@ -49,6 +49,7 @@ type draftRoom struct {
 	Civ               [2]string
 	Deadline, ResetBy int64
 	LobbyReady        [2]bool
+	WaitUntil         int64
 }
 
 type draftCard struct {
@@ -66,7 +67,7 @@ type matchDraftView struct {
 	Reveal, Started, Official, Solo, CanCreate                                       bool
 	Turn, Side                                                                       int
 	LobbyReady, PickLocked                                                           [2]bool
-	Lobby, CanReady                                                                  bool
+	Lobby, CanReady, CanCancel                                                       bool
 	Picks                                                                            [2]draftCard
 	Maps, Civs                                                                       []draftCard
 	Outcome                                                                          *resultReport
@@ -108,6 +109,16 @@ func (a *app) matchDraftStatus(view *shownMatch) error {
 		return nil
 	}
 	view.DraftReady = room.complete()
+	if draftMoveOpen(view.matchState) {
+		switch {
+		case view.DraftReady:
+			view.DisplayStatus = "Ready to report"
+		case room.started():
+			view.DisplayStatus = "Live draft"
+		case room.LobbyReady[0] || room.LobbyReady[1]:
+			view.DisplayStatus = "One player ready"
+		}
+	}
 	if err == nil && view.DraftReady && view.CanReport && !view.HasFormScore && view.Status != "settled" {
 		view.ResultForm.Civ1, view.ResultForm.Civ2, view.ResultForm.Map = room.Civ[0], room.Civ[1], room.Map
 	}
@@ -187,9 +198,10 @@ func (a *app) playerLineup(player int64) (pendingLineup, error) {
 func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 	var room draftRoom
 	rows, err := q.Query(`SELECT r.id,COALESCE(r.match_id,''),r.host_key,r.guest_key,r.solo,r.version,r.selected_map,
-		COALESCE((SELECT deadline FROM draft_clocks WHERE room_id=r.id),0), COALESCE(v.phase,''),COALESCE(v.side,0),COALESCE(v.choice,''),COALESCE(CAST(s.value AS INTEGER),0),
-        EXISTS(SELECT 1 FROM draft_readiness WHERE room_id=r.id AND side=1),
-        EXISTS(SELECT 1 FROM draft_readiness WHERE room_id=r.id AND side=2) FROM draft_rooms r
+		COALESCE((SELECT expires FROM draft_wait WHERE room_id=r.id),0),
+        COALESCE((SELECT deadline FROM draft_clocks WHERE room_id=r.id),0), COALESCE(v.phase,''),COALESCE(v.side,0),COALESCE(v.choice,''),COALESCE(CAST(s.value AS INTEGER),0),
+        EXISTS(SELECT 1 FROM draft_readiness WHERE room_id=r.id AND side=1 AND NOT EXISTS(SELECT 1 FROM draft_wait w WHERE w.room_id=r.id AND w.expires<=unixepoch())),
+        EXISTS(SELECT 1 FROM draft_readiness WHERE room_id=r.id AND side=2 AND NOT EXISTS(SELECT 1 FROM draft_wait w WHERE w.room_id=r.id AND w.expires<=unixepoch())) FROM draft_rooms r
 		LEFT JOIN draft_moves v ON v.room_id=r.id
 		LEFT JOIN settings s ON s.key='draft_reset:'||r.match_id
 		WHERE (r.match_id=? AND ?<>'') OR (r.id=? AND r.match_id IS NULL) ORDER BY v.turn`, matchID, matchID, roomID)
@@ -201,7 +213,7 @@ func loadDraftRoom(q draftDB, matchID, roomID string) (draftRoom, error) {
 		var phase, name string
 		var side int
 		if err := rows.Scan(&room.ID, &room.MatchID, &room.Host, &room.Guest, &room.Solo, &room.Version, &room.Map,
-			&room.Deadline, &phase, &side, &name, &room.ResetBy, &room.LobbyReady[0], &room.LobbyReady[1]); err != nil {
+			&room.WaitUntil, &room.Deadline, &phase, &side, &name, &room.ResetBy, &room.LobbyReady[0], &room.LobbyReady[1]); err != nil {
 			return room, err
 		}
 		if phase == "ban" {
@@ -267,6 +279,7 @@ func makeMatchDraftView(room draftRoom, side int, canMove bool, m matchState, ca
 	v.CanJoin = v.Practice && side == 0 && len(room.Guest) == 0 && !room.Solo
 	v.Lobby = !v.Started && (v.Practice || draftMoveOpen(m))
 	v.CanReady = v.Lobby && canMove && side > 0 && !room.LobbyReady[side-1]
+	v.CanCancel = v.Lobby && canMove && side > 0 && room.LobbyReady[side-1]
 	v.PickLocked = [2]bool{room.Civ[0] != "", room.Civ[1] != ""}
 	if !v.Started {
 		v.Deadline = 0
@@ -483,6 +496,13 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 			cards = append(cards, draftCard{Name: name, Flag: civilizationFlag(name), Remaining: 1})
 		}
 	}
+	// Only a visible, authenticated seat polling this room may renew its own wait.
+	if live && r.Method == "GET" && side > 0 && canMove && !room.started() && room.LobbyReady[side-1] && room.WaitUntil <= time.Now().Unix()+7 {
+		if _, err := a.db.ExecContext(r.Context(), `UPDATE draft_wait SET expires=unixepoch()+10 WHERE room_id=? AND side=? AND expires>unixepoch() AND expires<=unixepoch()+7`, room.ID, side); err != nil {
+			a.fail(w, r, false, err)
+			return
+		}
+	}
 	p.MatchDraft = makeMatchDraftView(room, side, canMove, m, cards)
 	p.MatchDraft.URL, p.MatchDraft.Invite = path, path
 	p.MatchDraft.Observer = observe || p.MatchDraft.Practice && side == 0 && !p.MatchDraft.CanJoin
@@ -526,17 +546,23 @@ func (a *app) serveDraft(w http.ResponseWriter, r *http.Request, p *page, m matc
 }
 
 func (a *app) renderDraftFragment(w http.ResponseWriter, r *http.Request, p page, status int) {
-	var out bytes.Buffer
-	if err := a.templates.ExecuteTemplate(&out, "draft-live-panel", p); err != nil {
+	// Hash the role-filtered view, never the underlying private picks.
+	state, err := json.Marshal([]any{p.Lang, p.MatchDraft, p.Problem, p.Account.MustChange})
+	if err != nil {
 		a.fail(w, r, false, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-store")
-	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(out.Bytes()))
+	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(state))
 	w.Header().Set("ETag", etag)
 	if r.Method == http.MethodGet && r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	var out bytes.Buffer
+	if err := a.templates.ExecuteTemplate(&out, "draft-live-panel", p); err != nil {
+		a.fail(w, r, false, err)
 		return
 	}
 	w.WriteHeader(status)
@@ -600,12 +626,34 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 			return draftError{http.StatusForbidden, "Both captains must join before drafting."}
 		}
 	}
+	if action == "unready" {
+		if room.started() || roomID != room.ID {
+			return draftError{http.StatusConflict, "The draft changed. Please try again."}
+		}
+		if !room.LobbyReady[side-1] {
+			return nil
+		}
+		if err := clearDraftWait(tx, room.ID); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	if action == "ready" {
 		if roomID != "" && roomID != room.ID {
 			return draftError{http.StatusConflict, "The draft changed. Please try again."}
 		}
 		if room.started() || room.LobbyReady[side-1] {
 			return nil
+		}
+		if !room.LobbyReady[2-side] {
+			if err := clearDraftWait(tx, room.ID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO draft_wait VALUES(?,?,unixepoch()+10)", room.ID, side); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec("DELETE FROM draft_wait WHERE room_id=?", room.ID); err != nil {
+			return err
 		}
 		if _, err := tx.Exec("INSERT INTO draft_readiness(room_id,side) VALUES(?,?)", room.ID, side); err != nil {
 			return err
@@ -618,7 +666,14 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 				return err
 			}
 		} else if matchID != "" {
-			if err := a.queueDraftDM(tx, m, room, player, true); err != nil {
+			res, err := tx.Exec(`INSERT INTO draft_invite_limit VALUES(?,?,unixepoch()) ON CONFLICT(room_id,side) DO UPDATE SET sent=unixepoch() WHERE sent<=unixepoch()-60`, room.ID, side)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				err = a.queueDraftDM(tx, m, room, player, true)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -680,6 +735,15 @@ func (a *app) updateDraftRoom(matchID, id string, player int64, key []byte, acti
 		}
 	}
 	return tx.Commit()
+}
+
+func clearDraftWait(tx *sql.Tx, id string) error {
+	for _, q := range []string{"DELETE FROM draft_wait WHERE room_id=?", "DELETE FROM draft_notifications WHERE room_id=?", "DELETE FROM draft_readiness WHERE room_id=?", "UPDATE draft_rooms SET version=version+1 WHERE id=?"} {
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func updateDraftReset(tx *sql.Tx, room draftRoom, player int64, action string) error {
@@ -761,7 +825,13 @@ func (a *app) resetMatchDraft(w http.ResponseWriter, r *http.Request, who accoun
 		redirect(w, r, a.adminPrefix()+"/matches", businessError(err))
 		return
 	}
-	redirect(w, r, a.adminPrefix()+"/matches", "Draft reset and civilization copies released.")
+	q := url.Values{}
+	if r.URL.Query().Has("page") {
+		for _, k := range []string{"page", "filter", "event", "q"} {
+			q.Set(k, r.URL.Query().Get(k))
+		}
+	}
+	redirectToResult(w, r, a.adminPrefix()+"/matches", r.PathValue("id"), q, "Draft reset and civilization copies released.")
 }
 
 func resetMatchDraft(db *sql.DB, matchID, actor string) error {

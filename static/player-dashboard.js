@@ -18,14 +18,39 @@
         if (!card.hidden) visible++;
       });
       if (divider) divider.hidden = !cards.some(card => !card.hidden && (divider.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING));
-      count.textContent = count.dataset.label + " · " + visible + " / " + cards.length;
+      search.querySelector("[data-no-fixtures]").hidden = visible > 0;
+      count.dir="auto";
+      count.textContent = count.dataset.label + " · " + "\u2066" + visible + " / " + cards.length + "\u2069";
     }
     input.addEventListener("input",filterMatches);
+    search.querySelector("button").onclick = () => { input.value = ""; filterMatches(); input.focus(); };
     search.hidden = false;
     filterMatches();
   }
 
   let pending = false;
+  let previous = null;
+  const dirty = new WeakSet();
+  document.addEventListener("input", e => {
+    const card = e.target.closest(".match-panel");
+    if (card) dirty.add(card);
+  });
+  async function refreshReports() {
+    const targets = [...notices.querySelectorAll('a[href*="result="]')].map(a =>
+      document.getElementById(new URL(a.href).hash.slice(1))).filter(card =>
+        card && card.dataset.resultState !== "waiting_confirmation" && !dirty.has(card));
+    if (!targets.length) return;
+    const response = await fetch(location.href, {cache:"no-store",redirect:"manual"});
+    if (!response.ok) return;
+    const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
+    for (const card of targets) {
+      const updated = fresh.getElementById(card.id);
+      if (updated && !dirty.has(card) && !card.contains(document.activeElement)) {
+        card.replaceChildren(...updated.childNodes);
+        card.dataset.resultState = updated.dataset.resultState;
+      }
+    }
+  }
   async function refreshNotices() {
     if (pending || document.hidden) return;
     pending = true;
@@ -33,9 +58,12 @@
       const response = await fetch("/player?fragment=draft-resets", { cache: "no-store", redirect: "manual" });
       if (!response.ok) return;
       const html = (await response.text()).trim();
-      if (notices.innerHTML.trim() === html) return;
+      if (previous === html && !html.includes("result=")) return;
+      if (previous === html) return await refreshReports();
+      previous = html;
       const focusedLink = notices.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
       notices.innerHTML = html;
+      await refreshReports();
       if (focusedLink) {
         const link = [...notices.querySelectorAll("a")].find(anchor => anchor.getAttribute("href") === focusedLink);
         (link || document.querySelector(".player-dashboard-nav [aria-current]"))?.focus({ preventScroll: true });
@@ -48,6 +76,6 @@
   }
 
   refreshNotices();
-  window.setInterval(refreshNotices, document.body.classList.contains("player-dashboard-page") ? 6000 : 15000);
+  window.setInterval(refreshNotices, document.body.classList.contains("player-dashboard-page") ? 3500 : 8000);
   document.addEventListener("visibilitychange", refreshNotices);
 })();

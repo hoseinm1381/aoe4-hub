@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -14,12 +16,13 @@ type playerDashboard struct {
 	Tournaments                []event
 	SavedLineups               []personalLineup
 	LineupPrevious, LineupNext int
-	DraftResets                []draftResetNotice
+	DraftResets, Actions       []draftResetNotice
+	TelegramPending            bool
 	TelegramLinked             bool
 }
 
 type draftResetNotice struct {
-	URL, Opponent, Tournament string
+	URL, Opponent, Tournament, Label, Action string
 }
 
 type personalLineup struct {
@@ -94,7 +97,35 @@ func (a *app) loadDraftResetNotices(r *http.Request, p *page) error {
 		notice.URL = matchDraftPath(id) + "#draft-reset"
 		p.Dashboard.DraftResets = append(p.Dashboard.DraftResets, notice)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	actions, err := a.db.QueryContext(r.Context(), `SELECT m.id, t.name,
+      CASE WHEN m.player1_id=?1 THEN m.player2 ELSE m.player1 END, m.status
+      FROM matches m JOIN tournaments t ON t.id=m.tournament_id AND t.status='active'
+      LEFT JOIN draft_rooms room ON room.match_id=m.id
+      LEFT JOIN draft_wait w ON w.room_id=room.id AND w.expires>unixepoch()
+      WHERE (m.player1_id=?1 OR m.player2_id=?1) AND
+       ((m.status='waiting_confirmation' AND m.reported_by<>?1)
+        OR (m.status IN ('pending','active','in_progress') AND w.side=CASE WHEN m.player1_id=?1 THEN 2 ELSE 1 END))
+      ORDER BY m.status='waiting_confirmation' DESC,m.round_no,m.id`, p.Account.Player)
+	if err != nil {
+		return err
+	}
+	defer actions.Close()
+	for actions.Next() {
+		var n draftResetNotice
+		var id, status string
+		if err := actions.Scan(&id, &n.Tournament, &n.Opponent, &status); err != nil {
+			return err
+		}
+		n.Label, n.Action, n.URL = "Opponent ready", "Open match draft", matchDraftPath(id)
+		if status == "waiting_confirmation" {
+			n.Label, n.Action, n.URL = "Result needs your confirmation", "Review result", "/player?view=matches&result="+url.QueryEscape(id)+"#match-"+url.PathEscape(id)
+		}
+		p.Dashboard.Actions = append(p.Dashboard.Actions, n)
+	}
+	return actions.Err()
 }
 
 func (a *app) loadPlayerDashboard(r *http.Request, p *page) error {
@@ -103,6 +134,7 @@ func (a *app) loadPlayerDashboard(r *http.Request, p *page) error {
 		return err
 	}
 	if p.Dashboard.Section == "matches" || p.ShowArchive {
+		p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 		matches, err := a.dashboardMatches(p, r.URL.Query().Get("page"))
 		if err != nil {
 			return err
@@ -122,6 +154,9 @@ func (a *app) loadPlayerDashboard(r *http.Request, p *page) error {
 		return a.readPlayerMatches(r, &p.PlayerRecord)
 	case "profile":
 		if err := a.db.QueryRow("SELECT CAST(telegram_chat_id AS INTEGER)>0 FROM players WHERE id=?", player).Scan(&p.Dashboard.TelegramLinked); err != nil {
+			return err
+		}
+		if err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM settings WHERE key='telegram_verify:'||? AND json_extract(value,'$.expires')>unixepoch())", player).Scan(&p.Dashboard.TelegramPending); err != nil {
 			return err
 		}
 		return a.loadDorhamProfile(r, p)

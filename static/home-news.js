@@ -9,6 +9,16 @@
   let index = 0;
   let paused = reducedMotion.matches;
   let scrollTimer;
+  const tools=frame.parentElement.querySelector('.news-tools');
+  const pause=tools.querySelector('button');
+  const fa=document.documentElement.lang==='fa';
+  function sync(){
+    tools.querySelector('span').textContent=(index+1)+' / '+slides.length;
+    pause.textContent=paused?(fa?'ادامه':'Play'):(fa?'توقف':'Pause');
+  }
+  tools.hidden=false;
+  pause.onclick=()=>{paused=!paused;sync()};
+  sync();
 
   function show(next) {
     index = (next + slides.length) % slides.length;
@@ -25,6 +35,7 @@
       index = slides.indexOf(slides.reduce((nearest, slide) =>
         Math.abs(slide.getBoundingClientRect().left - offset) < Math.abs(nearest.getBoundingClientRect().left - offset) ? slide : nearest
       ));
+      sync();
     }, 140);
   }, { passive: true });
 
@@ -32,7 +43,7 @@
     button.addEventListener("click", () => show(index + Number(button.dataset.newsStep)));
   }
   reducedMotion.addEventListener("change", event => {
-    paused = event.matches;
+    paused = event.matches; sync();
   });
   window.setInterval(() => {
     if (!paused && !document.hidden && !frame.matches(":hover, :focus-within")) show(index + 1);

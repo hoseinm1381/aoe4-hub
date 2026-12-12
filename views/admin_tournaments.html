@@ -4,7 +4,9 @@
 <nav class="hub-tabs" aria-label="{{tr .Lang "Manage tournaments"}}">
   <a href="#create-tournament">{{tr .Lang "Create a tournament"}}</a><a href="#manage-event">{{tr .Lang "Active and upcoming tournaments"}}</a><a href="#registration">{{tr .Lang "Registration"}}</a>
 </nav>
-<section class="panel admin-builder" id="create-tournament">
+{{if or .EventName .Problem (not .Events)}}{{template "builder-fields" .}}{{template "active-management" .}}{{else}}{{template "active-management" .}}{{template "builder-fields" .}}{{end}}
+{{end}}
+{{define "builder-fields"}}<section class="panel admin-builder" id="create-tournament">
   <div class="admin-card-head">
     <div>
       <h2>🏆 {{tr $.Lang "Create a tournament"}}</h2>
@@ -37,11 +39,11 @@
       <p class="muted">{{tr $.Lang "Selected players are added to the roster. You can also approve registrations before starting."}}</p>
       {{if .SignupCandidates}}<label class="checkbox admin-highlight-check"><input type="checkbox" name="include_general_roster" value="1"> ✨ {{tr .Lang "Include the last approved general roster"}} ({{len .SignupCandidates}})</label>{{end}}
       <div class="admin-roster-tools" data-admin-enhanced hidden>
-        <input type="search" data-roster-search placeholder="Filter players by name...">
-        <button type="button" class="secondary compact" data-roster-action="all">Select all</button>
-        <button type="button" class="secondary compact" data-roster-action="top8">Top 8 Elo</button>
-        <button type="button" class="secondary compact" data-roster-action="top16">Top 16 Elo</button>
-        <button type="button" class="secondary compact" data-roster-action="none">Clear</button>
+        <input type="search" data-roster-search placeholder="{{tr .Lang "Filter players by name..."}}">
+        <button type="button" class="secondary compact" data-roster-action="all">{{tr .Lang "Select all"}}</button>
+        <button type="button" class="secondary compact" data-roster-action="top8">{{tr .Lang "Top 8 Elo"}}</button>
+        <button type="button" class="secondary compact" data-roster-action="top16">{{tr .Lang "Top 16 Elo"}}</button>
+        <button type="button" class="secondary compact" data-roster-action="none">{{tr .Lang "Clear"}}</button>
       </div>
       <div class="roster" data-roster-list>
         {{range .Players}}<label data-roster-item data-player-name="{{.Name}}" data-player-elo="{{.Elo}}"><input type="checkbox" name="players" value="{{.ID}}" {{if index $.Selected .ID}}checked{{end}}><span>{{.Name}}</span><small>{{.Elo}}</small></label>{{else}}<p class="muted">No eligible players yet.</p>{{end}}
@@ -62,7 +64,8 @@
   {{end}}
 </section>
 
-<section class="section" id="manage-event">
+{{end}}
+{{define "active-management"}}<section class="section" id="manage-event">
   <div class="section-head"><h2>{{tr .Lang "Active and upcoming tournaments"}}</h2></div>
   {{if .Events}}<nav class="hub-tabs" aria-label="{{tr .Lang "Select tournament"}}">
     {{range .Events}}<a href="{{$.Prefix}}/tournaments?event={{.ID}}#manage-event"{{if eq .ID $.ManagedEvent.ID}} aria-current="page"{{end}}><bdi>{{.Name}}</bdi> <small>{{tr $.Lang (label .Status)}}</small></a>{{end}}

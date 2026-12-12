@@ -99,7 +99,7 @@ func TestPersianSelectionPersistsAndStatisticsUseTournamentMatches(t *testing.T)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stats?lang=fa&event=first", nil))
 	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, `lang="fa" dir="ltr"`) ||
+	if rec.Code != http.StatusOK || !strings.Contains(body, `lang="fa" dir="rtl"`) ||
 		!strings.Contains(body, "آمار مسابقات") || !strings.Contains(body, "Dry Arabia") ||
 		strings.Contains(body, "Lipany") || strings.Contains(body, "Hidden Valley") {
 		t.Fatal("Persian markup or tournament filter failed")

@@ -93,7 +93,7 @@ func syncCivs(db *sql.DB, world string) error {
 		return errors.New("supply one numeric AoE4 World player ID with -player")
 	}
 	var playerID int64
-	if err := db.QueryRow("SELECT id FROM players WHERE world_id=?", world).Scan(&playerID); err != nil {
+	if err := db.QueryRow("SELECT id FROM players WHERE world_digits(world_id)=?", world).Scan(&playerID); err != nil {
 		return err
 	}
 	worldID, _ := strconv.ParseInt(world, 10, 64)

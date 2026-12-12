@@ -9,9 +9,9 @@ import (
 )
 
 type rankedPlayer struct {
-	ID                           int64
-	Name                         string
-	Elo, Matches, Titles, Ranked int
+	ID                                     int64
+	Name                                   string
+	Elo, Matches, Titles, Ranked, Position int
 }
 
 type playerTotals struct {

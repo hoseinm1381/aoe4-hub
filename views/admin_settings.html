@@ -1,3 +1,7 @@
+{{define "match-pages"}}<nav class="actions pages" aria-label="{{tr .Lang "Matches"}}">
+{{if .PrevURL}}<a class="secondary compact" href="{{.PrevURL}}">{{tr .Lang "Previous page"}}</a>{{end}}
+<span>{{tr .Lang "Matches"}} · {{.MatchCount}} &nbsp; {{tr .Lang "Page"}} <bdi dir="ltr">{{.MatchPage}} / {{.MatchPages}}</bdi></span>
+{{if .NextURL}}<a class="secondary compact" href="{{.NextURL}}">{{tr .Lang "Next page"}}</a>{{end}}</nav>{{end}}
 {{define "match-filters"}}
 <form method="get" class="panel match-filters">
   {{if .MatchEvent}}<input type="hidden" name="event" value="{{.MatchEvent}}">{{end}}
@@ -14,16 +18,16 @@
   <button type="submit" class="secondary">{{template "icon" "search"}} {{tr $.Lang "Filter matches"}}</button>
   <a class="secondary compact" href="{{joinURL .PublicURL "/draft"}}" target="_blank" rel="noopener noreferrer">{{tr .Lang "Practice draft"}}</a>
   {{if .MatchEvent}}<a class="secondary compact" href="{{.Prefix}}/tournaments?event={{.MatchEvent}}#manage-event">{{tr .Lang "Manage tournament"}}</a>{{end}}
-</form>
+</form>{{template "match-pages" .}}
 {{end}}
 
 {{define "admin-settings"}}
 <section class="panel integration-status">
   <div>
-    <h2>{{template "icon" "git-pull-request"}} Telegram predictions</h2>
-    <p class="muted">Polls are published from the match manager when the Telegram connection is configured.</p>
+    <h2>{{template "icon" "git-pull-request"}} {{tr .Lang "Telegram predictions"}}</h2>
+    <p class="muted">{{tr .Lang "Polls are published from the match manager when the Telegram connection is configured."}}</p>
   </div>
-  <span class="status">{{.TelegramStatus}}</span>
+  <span class="status">{{tr .Lang .TelegramStatus}}</span>
 </section>
 
 <div class="admin-settings-grid">
@@ -65,6 +69,7 @@
 </div>
 <section class="panel" id="map-catalog">
   <h2>{{tr .Lang "Edit maps"}}</h2>
+  <div class="match-filters" data-map-filter hidden><label>{{tr .Lang "Search"}}<input type="search" maxlength="80"></label><label>{{tr .Lang "Category"}}<select><option value="">{{tr .Lang "All"}}</option></select></label><label>{{tr .Lang "Status"}}<select><option value="">{{tr .Lang "All"}}</option><option value="active">{{tr .Lang "Active"}}</option><option value="inactive">{{tr .Lang "Inactive"}}</option></select></label><output aria-live="polite"></output></div>
   <datalist id="map-categories"><option value="Land"><option value="Water"><option value="Hybrid"></datalist>
   <div class="table-wrap" tabindex="0" role="region" aria-label="{{tr .Lang "Map catalog"}}"><table class="map-catalog-table">
     <thead><tr><th scope="col">{{tr .Lang "Map ID"}}</th><th scope="col">{{tr .Lang "Name"}}</th><th scope="col">{{tr .Lang "Category"}}</th><th scope="col">{{tr .Lang "Status"}}</th><th scope="col">{{tr .Lang "Action"}}</th></tr></thead>

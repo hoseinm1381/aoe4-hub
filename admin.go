@@ -46,6 +46,16 @@ func (a *app) adminMatches(w http.ResponseWriter, r *http.Request, who account) 
 	p.ResultFocus = r.URL.Query().Get("result")
 	p.MatchEvent = r.URL.Query().Get("event")
 	p.MatchFilter = r.URL.Query().Get("filter")
+	if !r.URL.Query().Has("filter") && p.Query == "" && p.MatchEvent == "" && p.ResultFocus == "" {
+		var active bool
+		if err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM tournaments WHERE status='active')").Scan(&active); err != nil {
+			a.fail(w, r, true, err)
+			return
+		}
+		if active {
+			p.MatchFilter = "active"
+		}
+	}
 	if p.MatchFilter == "" && p.Query == "review" {
 		p.MatchFilter, p.Query = "review", ""
 	}
@@ -66,12 +76,27 @@ func (a *app) adminMatches(w http.ResponseWriter, r *http.Request, who account) 
 	default:
 		p.MatchFilter = ""
 	}
+	args := []any{p.Query, p.MatchEvent, p.MatchEvent}
+	if err := a.db.QueryRow("SELECT count(*) FROM matches m LEFT JOIN tournaments t ON t.id=m.tournament_id"+query, args...).Scan(&p.MatchCount); err != nil {
+		a.fail(w, r, true, err)
+		return
+	}
+	const size = 25
+	p.MatchPages = max(1, (p.MatchCount+size-1)/size)
+	num, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	p.MatchPage = min(max(num, 1), p.MatchPages)
+	filters := url.Values{"q": {p.Query}, "event": {p.MatchEvent}, "filter": {p.MatchFilter}}
+	pageLink := func(n int) string { filters.Set("page", strconv.Itoa(n)); return "?" + filters.Encode() }
+	if p.MatchPage > 1 {
+		p.PrevURL = pageLink(p.MatchPage - 1)
+	}
+	if p.MatchPage < p.MatchPages {
+		p.NextURL = pageLink(p.MatchPage + 1)
+	}
+	p.ListQuery = pageLink(p.MatchPage)
 	query += " ORDER BY t.status='active' DESC,m.status IN ('waiting_confirmation','disputed') DESC," + finishedMatchSQL +
 		",lower(m.winner)='unplayed',m.rowid DESC"
-	if p.MatchEvent == "" {
-		query += " LIMIT 200"
-	}
-	matches, err := queryMatches(a.db, query, p.Query, p.MatchEvent, p.MatchEvent)
+	matches, err := queryMatches(a.db, query+" LIMIT ? OFFSET ?", append(args, size, (p.MatchPage-1)*size)...)
 	if err != nil {
 		a.fail(w, r, true, err)
 		return
@@ -128,7 +153,11 @@ func (a *app) adminMatch(w http.ResponseWriter, r *http.Request, who account) {
 		message = "Match closed without a result."
 	}
 	q := url.Values{"result": {id}}
-	if eventID := r.Form.Get("event"); eventID != "" {
+	if r.URL.Query().Has("page") {
+		for _, k := range []string{"page", "filter", "event", "q"} {
+			q.Set(k, r.URL.Query().Get(k))
+		}
+	} else if eventID := r.Form.Get("event"); eventID != "" {
 		q.Set("event", eventID)
 	} else {
 		q.Set("q", id)
@@ -775,7 +804,7 @@ func changeRegistration(db *sql.DB, who account, id, action, confirmation string
 	if action == "approved" && !player.Valid {
 		var current int64
 		var currentName string
-		err = tx.QueryRow("SELECT id,name FROM players WHERE (?<>'' AND world_id=?) OR name_key=? LIMIT 1", world, world, nameKey(name)).Scan(&current, &currentName)
+		err = tx.QueryRow("SELECT id,name FROM players WHERE (?<>'' AND world_digits(world_id)=?) OR name_key=? LIMIT 1", world, world, nameKey(name)).Scan(&current, &currentName)
 		if errors.Is(err, sql.ErrNoRows) {
 			res, err := tx.Exec("INSERT INTO players(world_id,name,name_key,telegram_handle) VALUES(?,?,?,?)", blank(world), name, nameKey(name), telegram)
 			if err != nil {
@@ -803,7 +832,7 @@ func changeRegistration(db *sql.DB, who account, id, action, confirmation string
 	if action == "approved" {
 		res, err := tx.Exec(`UPDATE players SET world_id=COALESCE(world_id,?),
 			telegram_handle=CASE WHEN telegram_handle='' THEN ? ELSE telegram_handle END
-			WHERE id=? AND lower(status)<>'banned' AND (?='' OR world_id IS NULL OR world_id=?)`,
+			WHERE id=? AND lower(status)<>'banned' AND (?='' OR world_id IS NULL OR world_digits(world_id)=?)`,
 			blank(world), telegram, player, world, world)
 		if err != nil {
 			return err
@@ -830,8 +859,8 @@ func (a *app) adminPlayers(w http.ResponseWriter, r *http.Request, who account) 
 	p := a.base(r, "Players", "admin-players", true)
 	p.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	err := a.appendTable(&p, "Player records", []string{"ID", "Player", "AoE4 World", "Telegram", "Rating", "Status", "Login"},
-		`SELECT p.id,p.name,COALESCE(p.world_id,''),p.telegram_handle,p.elo,CASE WHEN lower(trim(p.status))='zzz' THEN 'Inactive' ELSE p.status END,COALESCE(a.username,'')
-		FROM players p LEFT JOIN accounts a ON a.player_id=p.id WHERE instr(lower(p.name||' '||COALESCE(p.world_id,'')),lower(?))>0 ORDER BY p.name LIMIT 300`, p.Query)
+		`SELECT p.id,p.name,world_digits(COALESCE(p.world_id,'')),p.telegram_handle,p.elo,CASE WHEN lower(trim(p.status))='zzz' THEN 'Inactive' ELSE p.status END,COALESCE(a.username,'')
+		FROM players p LEFT JOIN accounts a ON a.player_id=p.id WHERE instr(lower(p.name||' '||world_digits(COALESCE(p.world_id,''))||' '||p.telegram_handle),lower(?))>0 ORDER BY p.name`, strings.TrimPrefix(p.Query, "@"))
 	if err != nil {
 		a.fail(w, r, true, err)
 		return

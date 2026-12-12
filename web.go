@@ -44,16 +44,16 @@ type event struct {
 }
 type shownMatch struct {
 	matchState
-	DisplayStatus, Scores, OpponentContact, ResultRevision string
-	CanReport, CanReview, CanReset, CanEditDetails         bool
-	BudgetDraft, DraftReady, HasFormScore                  bool
-	ResultMax                                              int
-	ResultForm                                             resultReport
-	Reports                                                []shownReport
-	ResultMaps                                             []string
-	FinishedActive                                         bool
-	CanEditFixture                                         bool
-	BudgetCivs                                             [2][]draftCard
+	DisplayStatus, Scores, OpponentContact, ResultRevision, DraftLabel string
+	CanReport, CanReview, CanReset, CanEditDetails                     bool
+	BudgetDraft, DraftReady, HasFormScore                              bool
+	ResultMax                                                          int
+	ResultForm                                                         resultReport
+	Reports                                                            []shownReport
+	ResultMaps                                                         []string
+	FinishedActive                                                     bool
+	CanEditFixture                                                     bool
+	BudgetCivs                                                         [2][]draftCard
 }
 type shownReport struct {
 	Player, Score string
@@ -126,6 +126,10 @@ type page struct {
 	SelectedMaps                                                      map[string]bool
 	MapCatalog                                                        []mapRecord
 	RegistrationScope, LineupQuery, MatchEvent                        string
+	PrevURL, NextURL, ListQuery                                       string
+	MatchCount, MatchPage, MatchPages                                 int
+	RoundFilter                                                       string
+	Rounds                                                            []int
 	LineupHistory                                                     bool
 	Dashboard                                                         playerDashboard
 	Dorham                                                            dorhamProfile
@@ -165,6 +169,7 @@ func (a *app) base(r *http.Request, title, view string, admin bool) page {
 	p.Lang, p.Direction, p.LocaleLabel = locale(r), "ltr", "فارسی"
 	target := "fa"
 	if p.Lang == "fa" {
+		p.Direction = "rtl"
 		p.LocaleLabel, target = "English", "en"
 	}
 	p.LocaleURL = localeLink(r, p.Prefix, target)
@@ -384,10 +389,17 @@ func (a *app) requireAdmin(next func(http.ResponseWriter, *http.Request, account
 	}
 }
 
+func allowedLoginReturn(path string) string {
+	if path == "/register" {
+		return path
+	}
+	return allowedDraftReturn(path)
+}
+
 func (a *app) loginPage(w http.ResponseWriter, r *http.Request, admin bool, problem string) {
 	p := a.base(r, "Sign in", "login", admin)
 	if !admin {
-		p.DraftReturn = allowedDraftReturn(r.FormValue("next"))
+		p.DraftReturn = allowedLoginReturn(r.FormValue("next"))
 	}
 	p.Problem = problem
 	status := http.StatusOK
@@ -409,7 +421,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request, admin bool) {
 		role, prefix = "admin", a.adminPrefix()
 		landing = prefix + "/"
 	} else {
-		destination = allowedDraftReturn(r.Form.Get("next"))
+		destination = allowedLoginReturn(r.Form.Get("next"))
 		if destination != "" {
 			landing = destination
 		}
@@ -486,7 +498,7 @@ func (a *app) logout(w http.ResponseWriter, r *http.Request, admin bool) {
 func (a *app) password(w http.ResponseWriter, r *http.Request, admin bool) {
 	p := a.base(r, "Change password", "password", admin)
 	if !admin {
-		p.DraftReturn = allowedDraftReturn(r.URL.Query().Get("next"))
+		p.DraftReturn = allowedLoginReturn(r.URL.Query().Get("next"))
 	}
 	if p.Account.ID == 0 {
 		landing := p.Prefix + "/login"
@@ -505,7 +517,7 @@ func (a *app) password(w http.ResponseWriter, r *http.Request, admin bool) {
 		return
 	}
 	if !admin {
-		p.DraftReturn = allowedDraftReturn(r.Form.Get("next"))
+		p.DraftReturn = allowedLoginReturn(r.Form.Get("next"))
 	}
 	secret := r.Form.Get("new_password")
 	var hash string

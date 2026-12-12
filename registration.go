@@ -182,7 +182,7 @@ func (a *app) registrationPage(w http.ResponseWriter, r *http.Request, submit bo
 			respond(status, "")
 			return
 		}
-		err = a.db.QueryRow(`SELECT name,COALESCE(world_id,''),telegram_handle FROM players WHERE id=?`, p.Account.Player).
+		err = a.db.QueryRow(`SELECT name,world_digits(COALESCE(world_id,'')),telegram_handle FROM players WHERE id=?`, p.Account.Player).
 			Scan(&stored.Name, &stored.World, &stored.Telegram)
 		if err != nil {
 			a.fail(w, r, false, err)
@@ -298,7 +298,7 @@ func submitSignup(db *sql.DB, target signupTarget, player int64, name, world, te
 	}
 	var taken bool
 	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM players
-		WHERE id<>? AND ((?<>'' AND world_id=?) OR name_key=? OR (?<>'' AND lower(replace(replace(replace(trim(telegram_handle),
+		WHERE id<>? AND ((?<>'' AND world_digits(world_id)=?) OR name_key=? OR (?<>'' AND lower(replace(replace(replace(trim(telegram_handle),
 			'https://t.me/',''),'http://t.me/',''),'@',''))=lower(?))))`,
 		player, world, world, nameKey(name), telegram, strings.TrimPrefix(telegram, "@")).Scan(&taken)
 	if err != nil {
@@ -320,7 +320,7 @@ func submitSignup(db *sql.DB, target signupTarget, player int64, name, world, te
 	if player != 0 {
 		playerID, kind = player, "Returning"
 	}
-	rows, err := tx.Query(`SELECT player_name,world_id,telegram,COALESCE(player_id,0) FROM registrations
+	rows, err := tx.Query(`SELECT player_name,world_digits(world_id),telegram,COALESCE(player_id,0) FROM registrations
 		WHERE tournament_id IS ? AND signup_window=? AND decision<>'rejected'`, blank(target.ID), target.Window)
 	if err != nil {
 		return err
